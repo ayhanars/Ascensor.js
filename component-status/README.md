@@ -159,8 +159,14 @@ the same file:
   "Badge": { "version": "v1.0.0", "componentId": "66:1117", "api": "CocoBadge" }
   ```
 
-  All three shapes can be mixed, even inside one file. Full-line `//` or `#`
-  comments are ignored. A Figma node id (`66:1117` or
+  All three shapes can be mixed, even inside one file. A full-line `//` or
+  `#` comment directly above an entry belongs to that entry, so its
+  `Figma:`, `Figma file:` (the file key the id belongs to) and
+  `recorded label:` values are used; other full-line comments are ignored.
+  A `[…]` suffix in a key (`Bank Cards [CocoCreditCard]`) keeps the key
+  unique but is dropped for name matching. When an id is not found and its
+  `Figma file` is known, the "not found" list names the file keys that are
+  not linked yet. A Figma node id (`66:1117` or
   `66-1117`) can come from a `Figma:` / `Figma-ID:` label or from a
   `[Figma …]` suffix in the key or a `componentId` field; other ids for the
   same name (the other platform's `componentId`, or "File Figma refs differ

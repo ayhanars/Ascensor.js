@@ -990,7 +990,7 @@
     var lines = String(text).replace(/^\uFEFF/, "").split(/\r?\n/);
     var entryRe = /^(\s*"([^"]+)"\s*:\s*(?:"[^"]*"|null|true|false|-?\d[\d.]*)\s*,?)\s*(?:#|\/\/)\s*(.*)$/;
     var commentRe = /^(\s*(?:[{}\[\],]\s*)*)(?:#|\/\/).*$/;
-    var keyRe = /^(.*?)\s*\[\s*Figma\s*[:#-]?\s*([^\]]+)\]\s*$/i;
+    var keyRe = /^(.*?)\s*\[\s*([^\]]+)\]\s*$/;
     var nodeIdRe = /\b(\d+)[:\-](\d+)\b/g;
     function recordKey(rawKey, comment) {
       var info = {};
@@ -999,7 +999,7 @@
       var info = meta[key] || (meta[key] = {});
       if (km) {
         info.cleanName = km[1].trim();
-        addFigmaId(info, normalizeNodeId(km[2]));
+        if (/figma/i.test(km[2]) || /^\s*\d+[:\-]\d+\s*$/.test(km[2])) addFigmaId(info, normalizeNodeId(km[2]));
       }
       if (comment) {
         var idm = /Figma(?:[\s-]*ID)?\s*[:=]\s*(\d+)[:\-](\d+)/i.exec(comment);
@@ -1008,18 +1008,34 @@
         if (fm) info.file = fm[1].trim();
         var am = /\bAPIs?\s*[:=]\s*([^;]+)/i.exec(comment);
         if (am) info.apis = am[1].trim();
+        var fk = /\bFigma\s*file\s*[:=]\s*([A-Za-z0-9]{10,})/i.exec(comment);
+        if (fk) info.fileKey = fk[1];
+        var lb = /\brecorded\s*label\s*[:=]\s*([^;]+)/i.exec(comment);
+        if (lb) info.label = lb[1].trim();
         // Every other node id in the comment is a fallback (e.g. "File Figma refs differ from metadata: 191:3812").
         var mm;
         while ((mm = nodeIdRe.exec(comment)) !== null) addFigmaId(info, mm[1] + ":" + mm[2]);
       }
     }
+    var pendingComment = "";
     var out = lines.map(function (line) {
       var m = entryRe.exec(line);
-      if (m) { annotated = true; recordKey(m[2], m[3]); return m[1]; }
+      if (m) { annotated = true; recordKey(m[2], (pendingComment ? pendingComment + "; " : "") + m[3]); pendingComment = ""; return m[1]; }
       var c = commentRe.exec(line);
-      if (c) { annotated = true; return c[1]; }
-      var plain = /^\s*"([^"]+)"\s*:\s*(?:"[^"]*"|null)\s*,?\s*$/.exec(line);
-      if (plain && keyRe.test(plain[1])) recordKey(plain[1], "");
+      if (c) {
+        annotated = true;
+        // Keep a full-line comment for the entry that follows it (e.g. "// APIs: …; Figma: 2:211; Figma file: …").
+        var body = line.replace(/^\s*(?:[{}\[\],]\s*)*(?:#|\/\/)\s*/, "");
+        pendingComment = /Figma|APIs?\s*:|label\s*:/i.test(body) ? body : "";
+        return c[1];
+      }
+      var entryStart = /^\s*"([^"]+)"\s*:\s*(?:\{|"[^"]*"|null)\s*,?\s*$/.exec(line);
+      if (entryStart && !/^(brand|updatedAt|platforms|ios|android|generic)$/.test(entryStart[1])) {
+        if (pendingComment || keyRe.test(entryStart[1])) recordKey(entryStart[1], pendingComment);
+        pendingComment = "";
+      } else if (/^\s*"([^"]+)"\s*:/.test(line)) {
+        pendingComment = "";
+      }
       return line;
     });
     var cleaned = out.join("\n").replace(/,(\s*[}\]])/g, "$1");
@@ -1219,9 +1235,13 @@
   }
 
   /** Suggestion per unmatched JSON name: { component, score, exact }. Only exact (1:1 after cleaning) ones are applied automatically. */
-  function suggestComponent(jsonName, byLoose) {
+  function suggestComponent(jsonName, byLoose, label) {
     var list = byLoose[looseName(jsonName)];
     if (list && list.length === 1) return { component: list[0], score: 1, exact: true };
+    if (label) {
+      var byLabel = byLoose[looseName(label)];
+      if (byLabel && byLabel.length === 1) return { component: byLabel[0], score: 1, exact: true };
+    }
     var best = bestMatch(jsonName, state.components);
     return best ? { component: best.component, score: best.score, exact: false } : null;
   }
@@ -1262,7 +1282,7 @@
    * thread), then linked files (ids end with "/<node id>", or a variant id
    * known from the API).
    */
-  function componentForFigmaId(figmaId, jsonName) {
+  function componentForFigmaId(figmaId, jsonName, fileKey) {
     if (!figmaId) return null;
     var id = figmaId.replace("-", ":");
     var all = state.allComponents || [];
@@ -1277,6 +1297,11 @@
       if (c.id === id || (local && c.id === local) || (c.url && c.id.slice(c.id.indexOf("/") + 1) === id) || remoteSets[c.id]) candidates.push(c);
     });
     if (candidates.length === 0) return null;
+    // When the file says which Figma file the id belongs to and that file is linked, prefer it.
+    if (fileKey) {
+      var inFile = candidates.filter(function (c) { return c.id.indexOf(fileKey + "/") === 0; });
+      if (inFile.length) candidates = inFile;
+    }
     candidates.sort(function (a, b) {
       var sa = similarity(jsonName, a.name), sb = similarity(jsonName, b.name);
       if (sa !== sb) return sb - sa;
@@ -1328,13 +1353,14 @@
       if (!ids.length) return;
       idCheck.total++;
       var target = null, usedId = "";
+      var fileKey = metaFor(k).fileKey || "";
       for (var i = 0; i < ids.length && !target; i++) {
-        target = componentForFigmaId(ids[i], matchNameFor(k, jsonNames[k].name));
+        target = componentForFigmaId(ids[i], matchNameFor(k, jsonNames[k].name), fileKey);
         if (target) usedId = ids[i];
         else if (!(ids[i] in resolvedIds)) idsToResolve.push(ids[i]);
       }
       if (target) { idCheck.resolved++; idTargets[k] = { component: target, id: usedId }; }
-      else idCheck.missing.push({ key: k, name: jsonNames[k].name, ids: ids, pending: ids.some(function (id) { return !(id in resolvedIds); }) });
+      else idCheck.missing.push({ key: k, name: jsonNames[k].name, ids: ids, fileKey: fileKey, pending: ids.some(function (id) { return !(id in resolvedIds); }) });
     });
     requestIdResolution(idsToResolve);
 
@@ -1362,7 +1388,7 @@
         }
         return;
       }
-      if (!suggestions[k] || suggestions[k].viaId) suggestions[k] = suggestComponent(matchName, byLoose);
+      if (!suggestions[k] || suggestions[k].viaId) suggestions[k] = suggestComponent(matchName, byLoose, metaFor(k).label);
       var ids = idsFor(metaFor(k));
       if (ids.length && suggestions[k]) suggestions[k].idMissing = ids[0];
       if (!(k in state.mappings) && suggestions[k] && suggestions[k].exact) {
@@ -1695,13 +1721,24 @@
       details.addEventListener("toggle", function () { idUi.open = details.open; });
       details.appendChild(el("summary", "", "Show the " + missing + " not found"));
       var ul = el("ul");
+      var fileKeys = {};
       idCheck.missing.filter(function (m) { return !m.pending; }).forEach(function (m) {
         var li = el("li", "", m.name);
-        li.appendChild(el("span", "mono", m.ids.join(" / ")));
+        li.appendChild(el("span", "mono", m.ids.join(" / ") + (m.fileKey ? " · file " + m.fileKey : "")));
         ul.appendChild(li);
+        if (m.fileKey) fileKeys[m.fileKey] = (fileKeys[m.fileKey] || 0) + 1;
       });
       details.appendChild(ul);
-      details.appendChild(el("div", "help", "Not found in this file nor in the linked files. Node ids are per file: check which file the ids were taken from, and link that file above if it is another library."));
+      var linked = {};
+      state.remoteOrder.forEach(function (key) { linked[key] = true; });
+      var unlinked = Object.keys(fileKeys).filter(function (key) { return !linked[key]; });
+      if (unlinked.length) {
+        details.appendChild(el("div", "help", "The files say these ids live in Figma file(s) that are not linked: " +
+          unlinked.map(function (key) { return key + " (" + fileKeys[key] + ")"; }).join(", ") +
+          ". Paste the file key under “Other library files” in step 1 to resolve them."));
+      } else {
+        details.appendChild(el("div", "help", "Not found in this file nor in the linked files. Node ids are per file: check which file the ids were taken from, and link that file above if it is another library."));
+      }
       box.appendChild(details);
     }
     return box;
