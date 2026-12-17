@@ -13,6 +13,20 @@ export const DEFAULT_BRANDS: BrandSpec[] = [
   { name: 'comdirect', match: ['comdirect', 'codi', 'cd'], badgeBg: '#1B2A4A', badgeFg: '#FFF100' },
 ];
 
+/** Default brand for modes whose name has no brand word (Commerzbank in the COCO files). */
+export const DEFAULT_FALLBACK_BRAND = 'Commerzbank';
+
+/**
+ * Brand of every mode of a collection. A mode named after a brand gets that brand. Otherwise,
+ * in a collection named after a brand, the mode gets the collection's brand; in any other
+ * collection with two or more modes (Light / Dark / Comdirect Light…), the fallback brand.
+ */
+export function assignBrands(collectionName: string, modeNames: string[], brands: BrandSpec[] = DEFAULT_BRANDS, fallbackName: string | null = DEFAULT_FALLBACK_BRAND): (BrandSpec | null)[] {
+  const own = detectBrand(collectionName, brands);
+  const fallback = fallbackName ? brands.find((b) => b.name === fallbackName) ?? null : null;
+  return modeNames.map((m) => detectBrand(m, brands) ?? own ?? (modeNames.length >= 2 ? fallback : null));
+}
+
 const tokenise = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 
 /**
@@ -36,11 +50,12 @@ export type NumberCategory = 'spacing' | 'radius' | 'size' | 'stroke' | 'typogra
 
 export function classifyNumber(name: string): NumberCategory {
   const n = name.toLowerCase();
+  // typography first: "letter-spacing" and "line-height" are not layout spacing
+  if (/font|line[\/\-_. ]?height|letter|leading|tracking|text[\/\-_. ]?size|type[\/\-_. ]?scale|weight|(^|[\/\-_. ])(ls|lh|fs|fw)([\/\-_. ]|$)/.test(n)) return 'typography';
   if (/(^|[\/\-_. ])(space|spacing|gap|padding|margin|inset|stack|inline)([\/\-_. ]|$)/.test(n) || /\bspac/.test(n)) return 'spacing';
   if (/radius|radii|corner|rounded/.test(n)) return 'radius';
   if (/opacity|alpha/.test(n)) return 'opacity';
   if (/stroke|border[\/\-_. ]?width|outline/.test(n)) return 'stroke';
-  if (/font|line[\/\-_. ]?height|letter|leading|tracking|text[\/\-_. ]?size|type[\/\-_. ]?scale|weight/.test(n)) return 'typography';
   if (/elevation|z[\/\-_. ]?index|layer|shadow/.test(n)) return 'elevation';
   if (/size|width|height|icon|dimension|breakpoint|container/.test(n)) return 'size';
   return 'number';

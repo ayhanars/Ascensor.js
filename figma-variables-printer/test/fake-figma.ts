@@ -92,14 +92,32 @@ export class FakeNode {
     this.explicitVariableModes[col.id] = modeId;
   }
   setBoundVariable(field: string, v: any) { this.boundVariables[field] = v; }
+  /** mode of a collection as seen by this node: nearest explicit mode up the tree, else default */
+  modeFor(collection: FakeCollection): string {
+    for (let n: FakeNode | null = this; n; n = n.parent) {
+      const m = n.explicitVariableModes[collection.id];
+      if (m) return m;
+    }
+    return collection.defaultModeId;
+  }
   async setTextStyleIdAsync(id: string) {
     const st = (globalThis as any).__fakeStyles.text.find((s: any) => s.id === id);
     if (!st) throw new Error(`unknown text style ${id}`);
-    if (!this.state.loadedFonts.has(fontKey(st.fontName))) throw new Error(`font of style ${st.name} not loaded`);
-    (this as any).fontName = st.fontName;
-    (this as any).fontSize = st.fontSize;
+    // like Figma: the font the style resolves to *in this node's mode* must be loaded
+    const resolveBound = (field: string) => {
+      const alias = st.boundVariables?.[field];
+      if (!alias) return undefined;
+      const v = (globalThis as any).__fakeVars.get(alias.id);
+      const col = (globalThis as any).__fakeCols.get(v.variableCollectionId);
+      return v.valuesByMode[this.modeFor(col)];
+    };
+    const family = resolveBound('fontFamily') ?? st.fontName.family;
+    const font = { family, style: st.fontName.style };
+    if (!this.state.loadedFonts.has(fontKey(font))) throw new Error(`The font "${family} ${font.style}" could not be loaded`);
+    this._setResolvedFont(font, resolveBound('fontSize') ?? st.fontSize);
     this.textStyleId = id;
   }
+  _setResolvedFont(_f: { family: string; style: string }, _size: number) { /* text nodes override */ }
   async setEffectStyleIdAsync(id: string) {
     const st = (globalThis as any).__fakeStyles.effect.find((s: any) => s.id === id);
     if (!st) throw new Error(`unknown effect style ${id}`);
@@ -132,6 +150,7 @@ export class FakeText extends FakeNode {
     this.width = Math.max(1, v.length * this.fontSize * 0.55);
     this.height = this.fontSize * 1.3;
   }
+  _setResolvedFont(f: { family: string; style: string }, size: number) { this._font = f; this.fontSize = size; }
   get fontWeight() {
     const s = this._font.style.toLowerCase();
     if (s.includes('semi')) return 600;
@@ -176,7 +195,7 @@ export interface FakeDoc {
 export function installFakeFigma(doc: FakeDoc): FakeState {
   const state: FakeState = {
     posted: [], notifications: [], loadedFonts: new Set(), nodes: [], closed: false, storage: {}, imported: [],
-    availableFonts: new Set(['Inter::Regular', 'Inter::Medium', 'Inter::Semi Bold', 'Inter::Bold', 'Roboto Mono::Regular']),
+    availableFonts: new Set(['Inter::Regular', 'Inter::Medium', 'Inter::Semi Bold', 'Inter::Bold', 'Roboto Mono::Regular', 'Roboto::Regular', 'Roboto::Bold']),
   };
   (globalThis as any).__fakeStyles = { text: doc.textStyles, effect: doc.effectStyles };
   const page = new FakeNode('PAGE', state);
@@ -187,6 +206,8 @@ export function installFakeFigma(doc: FakeDoc): FakeState {
 
   const varById = new Map(doc.variables.map((v) => [v.id, v]));
   const colById = new Map(doc.collections.map((c) => [c.id, c]));
+  (globalThis as any).__fakeVars = varById;
+  (globalThis as any).__fakeCols = colById;
   for (const lib of doc.libraryCollections ?? []) {
     colById.set(lib.collection.id, lib.collection);
     for (const v of lib.variables) varById.set(v.id, v);
@@ -208,6 +229,7 @@ export function installFakeFigma(doc: FakeDoc): FakeState {
     createRectangle: () => new FakeNode('RECTANGLE', state),
     createLine: () => new FakeNode('LINE', state),
     createText: () => new FakeText(state),
+    listAvailableFontsAsync: async () => [...state.availableFonts].map((k) => { const [family, style] = k.split('::'); return { fontName: { family, style } }; }),
     loadFontAsync: async (f: { family: string; style: string }) => {
       if (!state.availableFonts.has(fontKey(f))) throw new Error(`Font "${f.family} ${f.style}" is not available`);
       state.loadedFonts.add(fontKey(f));
@@ -260,6 +282,8 @@ export function sampleDoc(): FakeDoc {
   const PRIM = 'VariableCollectionId:prim';
   const BRAND = 'VariableCollectionId:brand';
   const LIB = 'VariableCollectionId:lib';
+  const TYPE = 'VariableCollectionId:type';
+  const typeModes = [{ modeId: 't1', name: 'Default 100%' }, { modeId: 't2', name: 'Comdirect' }];
   const primModes = [{ modeId: 'p1', name: 'Value' }];
   const brandModes = [{ modeId: 'coba', name: 'Commerzbank' }, { modeId: 'codi', name: 'comdirect' }];
   const mk = (id: string, name: string, type: string, col: string, values: Record<string, any>, extra: Partial<FakeVariable> = {}): FakeVariable => ({
@@ -290,6 +314,9 @@ export function sampleDoc(): FakeDoc {
     mk('broken', 'colour/bg/broken', 'COLOR', BRAND, { coba: alias('VariableID:does-not-exist'), codi: rgb('#123456') }),
     mk('onbrand', 'colour/text/on-brand', 'COLOR', BRAND, { coba: alias('VariableID:white'), codi: alias('VariableID:yellow100') }),
     mk('textdis', 'colour/text/disabled', 'COLOR', BRAND, { coba: rgb('#CCCCCC'), codi: rgb('#CCCCCC') }),
+    mk('tooltip', 'colour/text/tooltip', 'COLOR', BRAND, { coba: rgb('#FFFFFF'), codi: rgb('#FFFFFF') }),
+    mk('borderdef', 'colour/border/default', 'COLOR', BRAND, { coba: rgb('#DDDDDD'), codi: rgb('#DDDDDD') }),
+    mk('borderinv', 'colour/border/active-inverse', 'COLOR', BRAND, { coba: rgb('#93C1B4'), codi: rgb('#00FFAF') }),
     mk('icondef', 'colour/icon/default', 'COLOR', BRAND, { coba: alias('VariableID:grey500'), codi: alias('VariableID:navy') }),
     mk('icononbrand', 'colour/icon/on-brand', 'COLOR', BRAND, { coba: alias('VariableID:yellow500'), codi: alias('VariableID:yellow100') }),
     mk('hidden', 'colour/internal/hidden', 'COLOR', BRAND, { coba: rgb('#FF00FF'), codi: rgb('#00FFFF') }, { hiddenFromPublishing: true }),
@@ -304,6 +331,11 @@ export function sampleDoc(): FakeDoc {
     mk('rounded', 'flags/rounded-buttons', 'BOOLEAN', BRAND, { coba: false, codi: true }),
     mk('ease', 'motion/ease/standard', 'EASING', BRAND, { coba: { type: 'EASE_OUT' }, codi: { type: 'LINEAR' } }),
   ];
+  const typo = [
+    mk('famh', 'font/family/heading', 'STRING', TYPE, { t1: 'Roboto', t2: 'Inter' }),
+    mk('sizeh1', 'font/size/h1', 'FLOAT', TYPE, { t1: 32, t2: 28 }),
+    mk('lsbody', 'letter-spacing/LS-body1', 'FLOAT', TYPE, { t1: 0, t2: -0.3 }),
+  ];
   const libCol: FakeCollection = { id: LIB, key: 'libcol', name: 'Shared tokens', modes: [{ modeId: 'l1', name: 'Default' }], defaultModeId: 'l1', variableIds: ['VariableID:libblue'], remote: true, hiddenFromPublishing: false };
   const libVars = [mk('libblue', 'colour/link', 'COLOR', LIB, { l1: rgb('#0054A6') }, { remote: true })];
   return {
@@ -311,11 +343,12 @@ export function sampleDoc(): FakeDoc {
     collections: [
       { id: BRAND, key: 'brandcol', name: 'Brand', modes: brandModes, defaultModeId: 'coba', variableIds: brand.map((v) => v.id), remote: false, hiddenFromPublishing: false },
       { id: PRIM, key: 'primcol', name: 'Primitives', modes: primModes, defaultModeId: 'p1', variableIds: prim.map((v) => v.id), remote: false, hiddenFromPublishing: false },
+      { id: TYPE, key: 'typecol', name: 'Typography Tokens', modes: typeModes, defaultModeId: 't1', variableIds: typo.map((v) => v.id), remote: false, hiddenFromPublishing: false },
     ],
-    variables: [...brand, ...prim],
+    variables: [...brand, ...prim, ...typo],
     libraryCollections: [{ key: 'libcol', libraryName: 'Core library', name: 'Shared tokens', variables: libVars, collection: libCol }],
     textStyles: [
-      { id: 'S:h1', name: 'Heading/H1', description: 'Page title', fontName: { family: 'Inter', style: 'Bold' }, fontSize: 32, lineHeight: { value: 40, unit: 'PIXELS' }, letterSpacing: { value: -1, unit: 'PERCENT' }, textCase: 'ORIGINAL', textDecoration: 'NONE', paragraphSpacing: 0, boundVariables: { fontSize: alias('VariableID:fontlg') } },
+      { id: 'S:h1', name: 'Heading/H1', description: 'Page title', fontName: { family: 'Inter', style: 'Bold' }, fontSize: 32, lineHeight: { value: 40, unit: 'PIXELS' }, letterSpacing: { value: -1, unit: 'PERCENT' }, textCase: 'ORIGINAL', textDecoration: 'NONE', paragraphSpacing: 0, boundVariables: { fontFamily: alias('VariableID:famh'), fontSize: alias('VariableID:sizeh1') } },
       { id: 'S:body', name: 'Body/Regular', description: '', fontName: { family: 'Inter', style: 'Regular' }, fontSize: 14, lineHeight: { unit: 'AUTO' }, letterSpacing: { value: 0, unit: 'PIXELS' }, textCase: 'ORIGINAL', textDecoration: 'NONE', paragraphSpacing: 8, boundVariables: {} },
       { id: 'S:gotham', name: 'Display/Hero', description: '', fontName: { family: 'Gotham', style: 'Bold' }, fontSize: 48, lineHeight: { value: 110, unit: 'PERCENT' }, letterSpacing: { value: 0, unit: 'PIXELS' }, textCase: 'UPPER', textDecoration: 'NONE', paragraphSpacing: 0, boundVariables: {} },
     ],

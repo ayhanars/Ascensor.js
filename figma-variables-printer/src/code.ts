@@ -1,7 +1,7 @@
 // Plugin main thread: gathers variables & styles, talks to the UI, and renders the sheet.
-import { DEFAULT_BRANDS, detectBrand, type BrandSpec } from './lib/classify';
-import { colorRole, defaultA11y, DEFAULT_ROLE_PATTERNS, type RolePatterns } from './lib/roles';
-import type { CollectionSummary, Config, MainToUi, UiToMain } from './lib/types';
+import { assignBrands, DEFAULT_BRANDS, DEFAULT_FALLBACK_BRAND, detectBrand, type BrandSpec } from './lib/classify';
+import { colorRole, defaultA11y, describeHow, DEFAULT_ROLE_PATTERNS, pairBackgrounds, type RolePatterns } from './lib/roles';
+import type { CollectionSummary, Config, MainToUi, PairPreviewItem, UiToMain } from './lib/types';
 import { created, loadBaseFonts } from './figma/nodes';
 import { CancelledError, Progress, withTimeout } from './figma/progress';
 import { findPreviousOutputs, placeRow, renderSheet, type CollectionData, type ModeInfo } from './figma/render';
@@ -18,10 +18,11 @@ let active: Progress | null = null;
 /** library collection key → library (file) name, filled when libraries are listed */
 const libraryNames = new Map<string, string>();
 
-function modeInfos(collection: VariableCollection, brands: BrandSpec[], modeIds?: string[]): ModeInfo[] {
+function modeInfos(collection: VariableCollection, brands: BrandSpec[], fallback: string | null, modeIds?: string[]): ModeInfo[] {
+  const assigned = assignBrands(collection.name, collection.modes.map((m) => m.name), brands, fallback);
   return collection.modes
-    .filter((m) => !modeIds || !modeIds.length || modeIds.includes(m.modeId))
-    .map((m) => ({ modeId: m.modeId, name: m.name, brand: detectBrand(m.name, brands) }));
+    .map((m, i) => ({ modeId: m.modeId, name: m.name, brand: assigned[i] }))
+    .filter((m) => !modeIds || !modeIds.length || modeIds.includes(m.modeId));
 }
 
 interface LocalData {
@@ -49,7 +50,7 @@ async function loadLocal(): Promise<LocalData> {
 }
 
 function roleSummary(collectionName: string, colorNames: string[], patterns: RolePatterns) {
-  const roleCounts = { text: 0, icon: 0, bg: 0 };
+  const roleCounts = { text: 0, icon: 0, bg: 0, border: 0 };
   for (const n of colorNames) {
     const r = colorRole(n, patterns);
     if (r !== 'other') roleCounts[r]++;
@@ -57,7 +58,7 @@ function roleSummary(collectionName: string, colorNames: string[], patterns: Rol
   return { roleCounts, a11yDefault: defaultA11y(collectionName, colorNames, patterns) };
 }
 
-function summariseLocal(local: LocalData, brands: BrandSpec[], patterns: RolePatterns): CollectionSummary[] {
+function summariseLocal(local: LocalData, brands: BrandSpec[], fallback: string | null, patterns: RolePatterns): CollectionSummary[] {
   return local.collections.map((c) => {
     const vars = local.byCollection.get(c.id) ?? [];
     const colorNames = vars.filter((v) => v.resolvedType === 'COLOR').map((v) => v.name);
@@ -67,7 +68,7 @@ function summariseLocal(local: LocalData, brands: BrandSpec[], patterns: RolePat
       isLibrary: false,
       variableCount: vars.length,
       colorCount: colorNames.length,
-      modes: c.modes.map((m) => ({ modeId: m.modeId, name: m.name, brand: detectBrand(m.name, brands)?.name ?? null })),
+      modes: modeInfos(c, brands, fallback).map((m) => ({ modeId: m.modeId, name: m.name, brand: m.brand?.name ?? null })),
       brand: detectBrand(c.name, brands)?.name ?? null,
       ...roleSummary(c.name, colorNames, patterns),
     };
@@ -113,6 +114,7 @@ async function init(): Promise<void> {
   } catch { /* ignore */ }
   const brands = saved?.brands?.length ? saved.brands : DEFAULT_BRANDS;
   const patterns = { ...DEFAULT_ROLE_PATTERNS, ...(saved?.roles ?? {}) };
+  const fallback = saved && 'fallbackBrand' in saved ? saved.fallbackBrand ?? null : DEFAULT_FALLBACK_BRAND;
   const [local, textStyles, effectStyles, paintStyles] = await Promise.all([
     loadLocal(),
     figma.getLocalTextStylesAsync(),
@@ -122,10 +124,11 @@ async function init(): Promise<void> {
   post({
     type: 'ready',
     fileName: figma.root.name,
-    collections: summariseLocal(local, brands, patterns),
+    collections: summariseLocal(local, brands, fallback, patterns),
     styles: { text: textStyles.length, effect: effectStyles.length, paint: paintStyles.length },
     savedConfig: saved,
     defaultRoles: DEFAULT_ROLE_PATTERNS,
+    defaultFallbackBrand: DEFAULT_FALLBACK_BRAND,
   });
   // Libraries arrive separately so a slow network never blocks the panel.
   try {
@@ -172,6 +175,8 @@ async function generate(config: Config): Promise<void> {
 
     await progress.phaseStart('Reading variables');
     const brands = config.brands?.length ? config.brands : DEFAULT_BRANDS;
+    if (config.fallbackBrand === undefined) config = { ...config, fallbackBrand: DEFAULT_FALLBACK_BRAND };
+    config = { ...config, roles: { ...DEFAULT_ROLE_PATTERNS, ...(config.roles ?? {}) } };
     const local = await loadLocal();
     const resolver = new Resolver();
     for (const c of local.collections) resolver.prime(c, local.byCollection.get(c.id) ?? []);
@@ -183,12 +188,12 @@ async function generate(config: Config): Promise<void> {
         const lib = await importLibrary(key, progress, warnings);
         if (!lib) { warnings.push(`Library collection ${sel.id} could not be imported.`); continue; }
         resolver.prime(lib.collection, lib.variables);
-        data.push({ collection: lib.collection, variables: lib.variables, modes: modeInfos(lib.collection, brands), brand: detectBrand(lib.collection.name, brands), isLibrary: true, libraryName: libraryNames.get(key), a11y: !!sel.a11y });
+        data.push({ collection: lib.collection, variables: lib.variables, modes: modeInfos(lib.collection, brands, config.fallbackBrand), brand: detectBrand(lib.collection.name, brands), isLibrary: true, libraryName: libraryNames.get(key), a11y: !!sel.a11y });
         continue;
       }
       const collection = local.collections.find((c) => c.id === sel.id);
       if (!collection) { warnings.push(`Collection ${sel.id} no longer exists.`); continue; }
-      const modes = modeInfos(collection, brands, sel.modeIds);
+      const modes = modeInfos(collection, brands, config.fallbackBrand, sel.modeIds);
       if (!modes.length) continue;
       data.push({ collection, variables: local.byCollection.get(collection.id) ?? [], modes, brand: detectBrand(collection.name, brands), isLibrary: false, a11y: !!sel.a11y });
     }
@@ -201,7 +206,6 @@ async function generate(config: Config): Promise<void> {
     ]);
 
     const page = figma.currentPage;
-    if (!config.roles) config = { ...config, roles: DEFAULT_ROLE_PATTERNS };
     const result = await renderSheet({
       config, fileName: figma.root.name, collections: data, textStyles, effectStyles, paintStyles, resolver, warnings, progress,
     });
@@ -237,6 +241,23 @@ async function generate(config: Config): Promise<void> {
   }
 }
 
+/** Pairing of one local collection, for the panel's preview. */
+async function previewPairs(id: string, roles: RolePatterns): Promise<void> {
+  const patterns = { ...DEFAULT_ROLE_PATTERNS, ...roles };
+  const local = await loadLocal();
+  const names = (local.byCollection.get(id) ?? []).filter((v) => v.resolvedType === 'COLOR').map((v) => v.name);
+  const role = new Map(names.map((n) => [n, colorRole(n, patterns)]));
+  const roleCounts = { text: 0, icon: 0, bg: 0, border: 0 };
+  for (const r of role.values()) if (r !== 'other') roleCounts[r]++;
+  const fgs = names.filter((n) => role.get(n) === 'text' || role.get(n) === 'icon');
+  const pairs = pairBackgrounds(fgs, names.filter((n) => role.get(n) === 'bg'), names.filter((n) => role.get(n) === 'other'), patterns);
+  const items: PairPreviewItem[] = fgs.map((n) => {
+    const p = pairs.get(n)!;
+    return { name: n, role: role.get(n) as 'text' | 'icon', bgs: p.bgs, how: describeHow(p), paired: p.how !== 'none' };
+  });
+  post({ type: 'pairs', id, items, roleCounts });
+}
+
 function dedupe(list: string[]): string[] {
   return Array.from(new Set(list)).slice(0, 200);
 }
@@ -248,6 +269,7 @@ figma.ui.onmessage = async (msg: UiToMain) => {
     if (msg.type === 'init') await init();
     else if (msg.type === 'generate') await generate(msg.config);
     else if (msg.type === 'stop') { if (active) active.cancelled = true; }
+    else if (msg.type === 'preview-pairs') await previewPairs(msg.id, msg.roles);
     else if (msg.type === 'cancel') { if (active) active.cancelled = true; figma.closePlugin(); }
   } catch (e) {
     const message = e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e);

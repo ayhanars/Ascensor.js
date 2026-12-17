@@ -3,10 +3,10 @@ import {
   toHex, wcagContrast, wcagLevel, wcagLevelLabel, WHITE, type RGBA01,
 } from '../lib/color';
 import {
-  classifyNumber, detectBrand, formatNumber, naturalCompare, numberCategoryLabel, splitPath,
+  assignBrands, classifyNumber, detectBrand, formatNumber, naturalCompare, numberCategoryLabel, splitPath,
   type BrandSpec, type NumberCategory,
 } from '../lib/classify';
-import { colorRole, isExempt, pairBackgrounds, requirement, type ColorRole, type Pairing } from '../lib/roles';
+import { colorRole, describeHow, isExempt, pairBackgrounds, requirement, type ColorRole, type Pairing } from '../lib/roles';
 import type { Config } from '../lib/types';
 import { isColorValue, Resolver, toRGBA01, type Resolved } from './resolve';
 import {
@@ -75,7 +75,7 @@ const newStats = (): Stats => ({ checks: 0, pass: 0, fail: 0, exempt: 0, failByM
 
 interface A11yModel<T> {
   role: Map<T, ColorRole>;
-  pairs: Map<T, { bgs: T[]; how: Pairing['how'] }>;
+  pairs: Map<T, { bgs: T[]; how: Pairing['how']; text: string }>;
   /** how many text/icon tokens are checked against each background */
   usedBy: Map<T, number>;
 }
@@ -88,29 +88,28 @@ function buildModel<T>(items: T[], nameOf: (t: T) => string, config: Config): A1
   const fgs = items.filter((it) => role.get(it) === 'text' || role.get(it) === 'icon').map(nameOf);
   const bgs = items.filter((it) => role.get(it) === 'bg').map(nameOf);
   const others = items.filter((it) => role.get(it) === 'other').map(nameOf);
-  const pairs = new Map<T, { bgs: T[]; how: Pairing['how'] }>();
+  const pairs = new Map<T, { bgs: T[]; how: Pairing['how']; text: string }>();
   const usedBy = new Map<T, number>();
-  if (bgs.length || others.length) {
-    for (const [fg, p] of pairBackgrounds(fgs, bgs, others)) {
-      const list = p.bgs.map((n) => byName.get(n)!).filter(Boolean);
-      pairs.set(byName.get(fg)!, { bgs: list, how: p.how });
-      for (const b of list) usedBy.set(b, (usedBy.get(b) ?? 0) + 1);
-    }
+  for (const [fg, p] of pairBackgrounds(fgs, bgs, others, config.roles)) {
+    const list = p.bgs.map((n) => byName.get(n)!).filter(Boolean);
+    pairs.set(byName.get(fg)!, { bgs: list, how: p.how, text: describeHow(p) });
+    for (const b of list) usedBy.set(b, (usedBy.get(b) ?? 0) + 1);
   }
   return { role, pairs, usedBy };
 }
 
 function roleLabel(r: ColorRole): string {
-  return r === 'text' ? 'Text' : r === 'icon' ? 'Icon' : r === 'bg' ? 'Background' : 'Other';
+  return r === 'text' ? 'Text' : r === 'icon' ? 'Icon' : r === 'bg' ? 'Background' : r === 'border' ? 'Border' : 'Other';
 }
-const ROLE_ORDER: ColorRole[] = ['text', 'icon', 'bg', 'other'];
+const ROLE_ORDER: ColorRole[] = ['text', 'icon', 'bg', 'border', 'other'];
 
 // ---------------------------------------------------------------------------
 // Public entry: one frame per section, laid out side by side by the caller
 // ---------------------------------------------------------------------------
 export async function renderSheet(input: RenderInput): Promise<RenderResult> {
   const { config, collections, warnings, progress } = input;
-  progress.setTotal(planUnits(input));
+  const textPlan = config.sections.textStyles && input.textStyles.length ? await planTextStyles(input) : null;
+  progress.setTotal(planUnits(input, textPlan));
   const frames: FrameNode[] = [];
   const total = newStats();
   try {
@@ -121,7 +120,7 @@ export async function renderSheet(input: RenderInput): Promise<RenderResult> {
       frames.push(f);
       mergeStats(total, stats);
     }
-    if (config.sections.textStyles && input.textStyles.length) frames.push(await renderTextStyles(input));
+    if (textPlan) frames.push(await renderTextStyles(input, textPlan));
     if (config.sections.effectStyles && input.effectStyles.length) frames.push(await renderEffectStyles(input));
     if (config.sections.paintStyles && input.paintStyles.length) {
       const { frame: f, stats } = await renderPaintStyles(input);
@@ -144,7 +143,7 @@ function mergeStats(into: Stats, s: Stats): void {
 }
 
 /** Total work units of a run, computed up front so the bar shows a true percentage. */
-function planUnits(input: RenderInput): number {
+function planUnits(input: RenderInput, textPlan: TextStylePlan | null): number {
   const { sections } = input.config;
   let total = 0;
   for (const data of input.collections) {
@@ -160,7 +159,7 @@ function planUnits(input: RenderInput): number {
       if (ax.fgs.length && ax.bgs.length) total += ax.fgs.length * ax.bgs.length * m * W.matrixCell;
     }
   }
-  if (sections.textStyles) total += input.textStyles.length * W.text;
+  if (textPlan) total += input.textStyles.length * W.text * Math.max(1, textPlan.modes.length);
   if (sections.effectStyles) total += input.effectStyles.length * W.effect;
   if (sections.paintStyles) total += input.paintStyles.length * W.paint;
   return total;
@@ -257,7 +256,9 @@ async function renderCollection(data: CollectionData, input: RenderInput): Promi
   if (data.isLibrary) add(titleRow, pill(`Library · ${data.libraryName ?? 'remote'}`, SURFACE_2, MUTED));
   const modeNames = data.modes.map((m) => m.name).join(', ');
   add(head, text(`${data.variables.length} variables · ${data.modes.length} mode${data.modes.length === 1 ? '' : 's'}: ${modeNames}`, { size: 13, color: MUTED }));
-  const summary = add(head, text(data.a11y ? 'Accessibility: …' : 'No accessibility check: global / primitive tokens have no fixed background.', { size: 13, color: MUTED }));
+  const hasColors = data.variables.some((v) => v.resolvedType === 'COLOR');
+  const summary = add(head, text(data.a11y ? 'Accessibility: …' : hasColors ? 'No accessibility check: global / primitive tokens have no fixed background.' : ' ', { size: 13, color: MUTED }));
+  if (!data.a11y && !hasColors) summary.visible = false;
 
   const byType = groupBy(data.variables, (v) => v.resolvedType);
   const order: PrintableType[] = ['COLOR', 'FLOAT', 'STRING', 'BOOLEAN'];
@@ -287,7 +288,7 @@ async function renderCollection(data: CollectionData, input: RenderInput): Promi
       for (const r of ROLE_ORDER) {
         const list = byRole.get(r);
         if (!list || !list.length) continue;
-        const title = r === 'other' ? `Other colours · ${list.length}` : `${roleLabel(r)} colours · ${list.length}`;
+        const title = r === 'other' ? `Other colours · ${list.length}` : r === 'border' ? `Border colours · ${list.length} · not checked` : `${roleLabel(r)} colours · ${list.length}`;
         await renderTable(section, data, list, type, title, input, { model, stats });
       }
     } else {
@@ -300,6 +301,14 @@ async function renderCollection(data: CollectionData, input: RenderInput): Promi
     await renderContrastMatrices(section, data, colors, model, input);
   }
 
+  const unpaired = model ? colors.filter((v) => model.pairs.get(v)?.how === 'none').sort((a, b) => naturalCompare(a.name, b.name)) : [];
+  if (unpaired.length && config.sections.colors) {
+    const block = add(section, frame('Not checked', { gap: 8 }), 760);
+    add(block, text(`Not checked · ${unpaired.length} text / icon colour${unpaired.length === 1 ? '' : 's'} without a matching background`, { weight: 'Semi Bold', size: 18 }));
+    add(block, text('No background token shares their component words (e.g. text-tooltip needs a background-tooltip), so they are listed here instead of being scored against backgrounds they are never used on.', { size: 12, color: MUTED }), 'FILL');
+    add(block, text(unpaired.map((v) => v.name).join('\n'), { size: 11, mono: true, color: INK, lineHeight: 17 }), 'FILL');
+  }
+
   if (data.a11y) {
     const fgCount = colors.filter((v) => { const r = model!.role.get(v); return r === 'text' || r === 'icon'; }).length;
     if (!stats.checks) {
@@ -308,7 +317,7 @@ async function renderCollection(data: CollectionData, input: RenderInput): Promi
         : 'Accessibility: no text or icon colours recognised in this collection.';
     } else {
       const perMode = data.modes.filter((m) => stats.failByMode.get(m.modeId)).map((m) => `${m.name} ${stats.failByMode.get(m.modeId)}`).join(', ');
-      summary.characters = `Accessibility: ${stats.checks} pairs checked · ${stats.pass} pass · ${stats.fail} fail${perMode ? ` (${perMode})` : ''}${stats.exempt ? ` · ${stats.exempt} exempt` : ''}`;
+      summary.characters = `Accessibility: ${stats.checks} pairs checked · ${stats.pass} pass · ${stats.fail} fail${perMode ? ` (${perMode})` : ''}${stats.exempt ? ` · ${stats.exempt} exempt` : ''}${unpaired.length ? ` · ${unpaired.length} colours not paired` : ''}`;
       summary.fills = [solid(stats.fail ? LEVEL_COLORS.FAIL : PASS)];
     }
   }
@@ -340,14 +349,43 @@ function cell(row: FrameNode, w: number, name = 'Cell'): FrameNode {
   return c;
 }
 
+function brandTint(b: BrandSpec | null, a: number): RGBA01 | null {
+  const bg = b ? parseHex(b.badgeBg) : null;
+  return bg ? { ...bg, a } : null;
+}
+
 function modeHeaderCell(row: FrameNode, mode: ModeInfo, w: number): void {
   const c = cell(row, w, `Mode · ${mode.name}`);
-  if (mode.brand) {
-    const bg = parseHex(mode.brand.badgeBg);
-    if (bg) c.fills = [solid({ ...bg, a: 0.12 })];
-  }
+  const tint = brandTint(mode.brand, 0.1);
+  if (tint) c.fills = [solid(tint)];
   add(c, text(mode.name, { weight: 'Semi Bold', size: 13 }), 'FILL');
-  if (mode.brand) add(c, brandPill(mode.brand));
+}
+
+/** A row above the mode headers that groups consecutive modes by brand. */
+function brandBand(table: FrameNode, modes: ModeInfo[], leadW: number, colW: number): void {
+  if (!modes.some((m) => m.brand)) return;
+  const row = tableRow(table, { header: true });
+  const lead = cell(row, leadW, 'Brand');
+  add(lead, text('Brand', { size: 11, weight: 'Semi Bold', color: MUTED, upper: true }));
+  let i = 0;
+  while (i < modes.length) {
+    const b = modes[i].brand;
+    let n = 1;
+    while (i + n < modes.length && modes[i + n].brand?.name === b?.name) n++;
+    const c = cell(row, colW * n, b ? `Brand · ${b.name}` : 'No brand');
+    c.layoutMode = 'HORIZONTAL';
+    c.counterAxisAlignItems = 'CENTER';
+    c.itemSpacing = 8;
+    const tint = brandTint(b, 0.22);
+    if (tint) c.fills = [solid(tint)];
+    if (b) {
+      add(c, brandPill(b, 12));
+      add(c, text(modes.slice(i, i + n).map((m) => m.name).join(' · '), { size: 11, color: MUTED }));
+    } else {
+      add(c, text('No brand', { size: 11, color: MUTED }));
+    }
+    i += n;
+  }
 }
 
 interface TableOpts {
@@ -367,6 +405,7 @@ async function renderTable(
   const table = add(block, frame('Table', { gap: 0, stroke: BORDER, radius: 8, clip: true }), 'HUG');
   const colW = COL_W[type];
 
+  brandBand(table, data.modes, NAME_W, colW);
   const hr = tableRow(table, { header: true });
   const nameHead = cell(hr, NAME_W, 'Name');
   add(nameHead, text('Variable', { weight: 'Semi Bold', size: 13, color: MUTED }));
@@ -419,9 +458,10 @@ function renderNameCell(row: FrameNode, v: Variable, path: ReturnType<typeof spl
       const req = requirement(r);
       add(c, text(isExempt(v.name) ? `${roleLabel(r)} · disabled, exempt from WCAG` : `${roleLabel(r)} · needs ${req.label}`, { size: 10, color: MUTED }), 'FILL');
       if (p) {
-        const how = p.how === 'context' ? 'its own background' : p.how === 'default' ? 'default backgrounds' : 'all backgrounds (no name match)';
-        add(c, text(`checked on ${p.bgs.length} · ${how}`, { size: 10, color: p.how === 'all' ? LEVEL_COLORS.AA18 : MUTED }), 'FILL');
+        add(c, text(p.how === 'none' ? `not checked · ${p.text}` : `checked on ${p.bgs.length} · ${p.text}`, { size: 10, color: p.how === 'none' ? LEVEL_COLORS.AA18 : MUTED }), 'FILL');
       }
+    } else if (r === 'border') {
+      add(c, text('Border · not checked (only text and icons are)', { size: 10, color: MUTED }), 'FILL');
     } else if (r === 'bg') {
       const n = model.usedBy.get(v) ?? 0;
       add(c, text(n ? `Background · ${n} text/icon colour${n === 1 ? '' : 's'} checked on it` : 'Background · no text/icon colour paired', { size: 10, color: MUTED }), 'FILL');
@@ -701,17 +741,138 @@ async function boundVariableLines(resolver: Resolver, bound: Record<string, Vari
   return out;
 }
 
-async function renderTextStyles(input: RenderInput): Promise<FrameNode> {
+/** Modes the text styles are shown in: those of the collection most of their variables live in. */
+export interface TextStylePlan {
+  collection: VariableCollection | null;
+  modes: ModeInfo[];
+  unavailableFamilies: Set<string>;
+}
+
+type TextField = 'fontFamily' | 'fontStyle' | 'fontWeight' | 'fontSize' | 'lineHeight' | 'letterSpacing' | 'paragraphSpacing';
+const TEXT_FIELDS: TextField[] = ['fontFamily', 'fontStyle', 'fontWeight', 'fontSize', 'lineHeight', 'letterSpacing', 'paragraphSpacing'];
+
+function textBindings(style: TextStyle): Partial<Record<TextField, VariableAlias>> {
+  const b = (style.boundVariables ?? {}) as Partial<Record<string, VariableAlias>>;
+  const out: Partial<Record<TextField, VariableAlias>> = {};
+  for (const f of TEXT_FIELDS) {
+    const a = b[f];
+    if (a && typeof a === 'object' && 'id' in a) out[f] = a;
+  }
+  return out;
+}
+
+/** Value of a variable as seen by a node set to `mode` of `collection`. */
+async function valueInMode(resolver: Resolver, alias: VariableAlias, collection: VariableCollection | null, mode: ModeInfo | null): Promise<unknown> {
+  const v = await resolver.getVariable(alias.id);
+  if (!v) return null;
+  let modeId: string;
+  if (collection && mode && v.variableCollectionId === collection.id) modeId = mode.modeId;
+  else {
+    const col = await resolver.getCollection(v.variableCollectionId);
+    if (!col) return null;
+    const byName = mode ? col.modes.find((m) => m.name.toLowerCase() === mode.name.toLowerCase()) : undefined;
+    modeId = byName ? byName.modeId : col.defaultModeId;
+  }
+  return (await resolver.resolve(v, modeId, mode?.name ?? '')).value;
+}
+
+export async function planTextStyles(input: RenderInput): Promise<TextStylePlan> {
+  const { textStyles, resolver, config, progress, warnings, collections } = input;
+  await progress.phaseStart('Loading text style fonts', `${textStyles.length} styles`);
+  // collection used by most bindings decides the columns
+  const count = new Map<string, number>();
+  for (const st of textStyles) {
+    for (const a of Object.values(textBindings(st))) {
+      const v = await resolver.getVariable(a!.id);
+      if (v) count.set(v.variableCollectionId, (count.get(v.variableCollectionId) ?? 0) + 1);
+    }
+  }
+  let collection: VariableCollection | null = null;
+  let modes: ModeInfo[] = [];
+  const topId = [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  if (topId) {
+    collection = await resolver.getCollection(topId);
+    const selected = collections.find((c) => c.collection.id === topId);
+    if (selected) modes = selected.modes;
+    else if (collection) {
+      const brands = assignBrands(collection.name, collection.modes.map((m) => m.name), config.brands, config.fallbackBrand);
+      modes = collection.modes.map((m, i) => ({ modeId: m.modeId, name: m.name, brand: brands[i] }));
+    }
+  }
+
+  // Every family any style can resolve to, in any shown mode. Loading only style.fontName is not
+  // enough: with a bound font family, the style uses another font in other modes and Figma refuses
+  // to apply it until that font is loaded.
+  const families = new Set<string>();
+  const explicit: FontName[] = [];
+  for (const st of textStyles) {
+    families.add(st.fontName.family);
+    explicit.push(st.fontName);
+    const fam = textBindings(st).fontFamily;
+    if (fam) for (const m of modes.length ? modes : [null]) {
+      const val = await valueInMode(resolver, fam, collection, m);
+      if (typeof val === 'string' && val.trim()) families.add(val.trim());
+    }
+  }
+  const unavailableFamilies = new Set<string>();
+  let available: Font[] | null = null;
+  try {
+    available = await withTimeout(figma.listAvailableFontsAsync(), 30000, 'Listing fonts');
+  } catch (e) {
+    warnings.push(`Could not list fonts (${e instanceof Error ? e.message : String(e)}); loading only the styles' own fonts.`);
+  }
+  const toLoad: FontName[] = [];
+  if (available) {
+    const byFamily = new Map<string, FontName[]>();
+    for (const f of available) {
+      const list = byFamily.get(f.fontName.family) ?? [];
+      list.push(f.fontName);
+      byFamily.set(f.fontName.family, list);
+    }
+    for (const fam of families) {
+      const list = byFamily.get(fam) ?? [...byFamily.entries()].find(([k]) => k.toLowerCase() === fam.toLowerCase())?.[1];
+      if (!list) unavailableFamilies.add(fam);
+      else toLoad.push(...list.slice(0, 40));
+    }
+  } else {
+    toLoad.push(...explicit);
+  }
+  let loaded = 0;
+  await Promise.all(toLoad.map(async (f) => {
+    try {
+      await withTimeout(figma.loadFontAsync(f), 20000, `Font ${f.family} ${f.style}`);
+    } catch { /* reported per style below */ }
+    loaded++;
+  }));
+  await progress.phaseStart('Loading text style fonts', `${loaded} font styles loaded${unavailableFamilies.size ? ` · not available: ${[...unavailableFamilies].join(', ')}` : ''}`);
+  for (const fam of unavailableFamilies) warnings.push(`Font family "${fam}" is not available to Figma on this computer, so styles using it cannot be previewed. Install it, or open the file where your organisation's fonts are shared.`);
+  return { collection, modes, unavailableFamilies };
+}
+
+async function renderTextStyles(input: RenderInput, plan: TextStylePlan): Promise<FrameNode> {
   const { textStyles, resolver, warnings, progress } = input;
-  await progress.phaseStart(`Text styles · ${textStyles.length}`);
+  await progress.phaseStart(`Text styles · ${textStyles.length}`, plan.collection ? `${plan.modes.length} modes of ${plan.collection.name}` : '');
   const section = topFrame(input, 'Text styles');
   add(section, text(`Text styles · ${textStyles.length}`, { weight: 'Bold', size: 28 }));
-  add(section, text('Text styles carry no colour. The last line states the contrast the style needs from its text colour: 3:1 for large text (≥ 24 px, or ≥ 18.66 px bold), otherwise 4.5:1 for AA.', { size: 12, color: MUTED }), 860);
+  const intro = plan.collection
+    ? `Each column shows the style in one mode of "${plan.collection.name}", the collection its variables come from, with the values that mode resolves to.`
+    : 'These styles use no variables, so they look the same in every mode.';
+  add(section, text(`${intro} The pill says which WCAG contrast the text colour needs: 3:1 for large text (≥ 24 px, or ≥ 18.66 px bold), otherwise 4.5:1.`, { size: 12, color: MUTED }), 860);
   const table = add(section, frame('Table', { gap: 0, stroke: BORDER, radius: 8, clip: true }), 'HUG');
-  const SAMPLE_W = 560, SPEC_W = 320;
+  const SPEC_W = 300, SAMPLE_W = 340;
+  const columns: (ModeInfo | null)[] = plan.modes.length ? plan.modes : [null];
+
+  if (plan.modes.length) brandBand(table, plan.modes, SPEC_W, SAMPLE_W);
+  const hr = tableRow(table, { header: true });
+  add(cell(hr, SPEC_W, 'Style'), text('Style', { weight: 'Semi Bold', size: 13, color: MUTED }));
+  for (const m of columns) {
+    if (m) modeHeaderCell(hr, m, SAMPLE_W);
+    else add(cell(hr, SAMPLE_W, 'Sample'), text('Sample', { weight: 'Semi Bold', size: 13, color: MUTED }));
+  }
+
   const sorted = [...textStyles].sort((a, b) => naturalCompare(a.name, b.name));
   let lastTop: string | null = null;
-  const hasGroups = sorted.some((s) => s.name.includes('/'));
+  const hasGroups = sorted.some((st) => st.name.includes('/'));
   let i = 0;
   for (const style of sorted) {
     const path = splitPath(style.name);
@@ -719,24 +880,12 @@ async function renderTextStyles(input: RenderInput): Promise<FrameNode> {
       lastTop = path.top;
       const gr = tableRow(table);
       gr.fills = [solid(SURFACE)];
-      const gc = cell(gr, SAMPLE_W + SPEC_W, 'Group');
+      const gc = cell(gr, SPEC_W + SAMPLE_W * columns.length, 'Group');
       gc.paddingTop = 8; gc.paddingBottom = 6;
       add(gc, text(path.top || 'Ungrouped', { size: 10, weight: 'Semi Bold', color: MUTED, upper: true }));
     }
     const row = tableRow(table);
-    const sampleCell = cell(row, SAMPLE_W, 'Sample');
-    sampleCell.paddingTop = 16; sampleCell.paddingBottom = 16;
-    const sample = text('Ag — The quick brown fox jumps over the lazy dog 0123456789', { size: 16 });
-    let fontOk = true;
-    try {
-      progress.emit();
-      await withTimeout(figma.loadFontAsync(style.fontName), 15000, `Font ${style.fontName.family} ${style.fontName.style}`);
-      await sample.setTextStyleIdAsync(style.id);
-    } catch (e) {
-      fontOk = false;
-      warnings.push(`Text style "${style.name}": font ${style.fontName.family} ${style.fontName.style} could not be loaded (${e instanceof Error ? e.message : String(e)}); sample uses Inter.`);
-    }
-    add(sampleCell, sample, 'FILL');
+    const bindings = textBindings(style);
 
     const spec = cell(row, SPEC_W, 'Spec');
     if (path.group) add(spec, text(path.group, { size: 10, color: FAINT }), 'FILL');
@@ -750,21 +899,59 @@ async function renderTextStyles(input: RenderInput): Promise<FrameNode> {
     if (style.textDecoration && style.textDecoration !== 'NONE') parts.push(style.textDecoration.toLowerCase());
     if (style.paragraphSpacing) parts.push(`¶ ${formatNumber(style.paragraphSpacing)}px`);
     add(spec, text(parts.join(' · '), { size: 11, mono: true, color: MUTED }), 'FILL');
-    if (!fontOk) add(spec, text('⚠ font unavailable in this file', { size: 10, color: LEVEL_COLORS.FAIL }), 'FILL');
-    for (const line of await boundVariableLines(resolver, style.boundVariables as Record<string, VariableAlias | undefined> | undefined)) {
+    for (const line of await boundVariableLines(resolver, bindings as Record<string, VariableAlias | undefined>)) {
       add(spec, text(`↳ ${line}`, { size: 10, color: MUTED }), 'FILL');
     }
     if (style.description) add(spec, text(style.description, { size: 11, color: MUTED }), 'FILL');
 
-    const weight = fontOk && typeof sample.fontWeight === 'number' ? sample.fontWeight : null;
-    const styleName = style.fontName.style;
-    const isBold = weight !== null ? weight >= 700 : /bold|black|heavy|ultra/i.test(styleName) && !/semi|demi/i.test(styleName);
-    const req = requiredContrastFor(style.fontSize, isBold);
-    const a11y = add(spec, frame('a11y', { dir: 'HORIZONTAL', gap: 6, crossAlign: 'CENTER', wrap: true }), 'FILL');
-    add(a11y, pill(req.large ? 'Large text' : 'Body text', req.large ? LEVEL_COLORS.AA18 : LEVEL_COLORS.APCA, WHITE));
-    add(a11y, text(`needs ≥ ${req.aa}:1 for AA · ≥ ${req.aaa}:1 for AAA${isBold ? ' · bold' : ''}`, { size: 10, color: MUTED }));
+    for (const mode of columns) {
+      const c = cell(row, SAMPLE_W, mode ? `${style.name} · ${mode.name}` : style.name);
+      c.paddingTop = 16; c.paddingBottom = 14;
+      const tint = brandTint(mode?.brand ?? null, 0.04);
+      if (tint) c.fills = [solid(tint)];
+      if (mode && plan.collection) c.setExplicitVariableModeForCollection(plan.collection, mode.modeId);
+
+      // values this mode resolves to
+      const val = async (f: TextField) => (bindings[f] ? valueInMode(resolver, bindings[f]!, plan.collection, mode) : undefined);
+      const family = (await val('fontFamily')) as string | undefined;
+      const fontStyle = (await val('fontStyle')) as string | undefined;
+      const weight = (await val('fontWeight')) as number | undefined;
+      const size = ((await val('fontSize')) as number | undefined) ?? style.fontSize;
+      const lh = (await val('lineHeight')) as number | undefined;
+      const ls = (await val('letterSpacing')) as number | undefined;
+      const fam = (typeof family === 'string' && family) || style.fontName.family;
+      const styleName = (typeof fontStyle === 'string' && fontStyle) || style.fontName.style;
+
+      // Append first, then apply the style, so it resolves in this cell's mode.
+      const sample = text('Ag The quick brown fox 0123', { size: 16 });
+      add(c, sample, 'FILL');
+      let problem: string | null = null;
+      try {
+        await sample.setTextStyleIdAsync(style.id);
+      } catch (e) {
+        problem = plan.unavailableFamilies.has(fam)
+          ? `font ${fam} is not available to Figma here`
+          : `could not apply the style: ${e instanceof Error ? e.message : String(e)}`;
+        warnings.push(`Text style "${style.name}"${mode ? ` (${mode.name})` : ''}: ${problem}`);
+      }
+      const resolvedParts = [
+        `${fam} ${typeof weight === 'number' ? `${weight}` : styleName}`,
+        `${formatNumber(size)}${lh !== undefined ? ` / ${formatNumber(lh)}` : ''}`,
+      ];
+      if (ls !== undefined) resolvedParts.push(`ls ${formatNumber(ls)}`);
+      add(c, text(resolvedParts.join(' · '), { size: 10, mono: true, color: MUTED }), 'FILL');
+      if (problem) add(c, text(`⚠ ${problem}`, { size: 10, color: LEVEL_COLORS.FAIL }), 'FILL');
+
+      const sampleWeight = !problem && typeof sample.fontWeight === 'number' ? sample.fontWeight : null;
+      const isBold = typeof weight === 'number' ? weight >= 700
+        : sampleWeight !== null ? sampleWeight >= 700
+        : /bold|black|heavy|ultra/i.test(styleName) && !/semi|demi/i.test(styleName);
+      const req = requiredContrastFor(size, isBold);
+      const a11y = add(c, frame('a11y', { dir: 'HORIZONTAL', gap: 6, crossAlign: 'CENTER', wrap: true }), 'FILL');
+      add(a11y, pill(req.large ? 'Large text · 3:1' : 'Body text · 4.5:1', req.large ? LEVEL_COLORS.AA18 : LEVEL_COLORS.APCA, WHITE));
+    }
     i++;
-    await progress.step(W.text, `${i} / ${sorted.length} · ${style.name}`);
+    await progress.step(W.text * columns.length, `${i} / ${sorted.length} · ${style.name}`);
   }
   return section;
 }

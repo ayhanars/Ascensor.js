@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { classifyNumber, detectBrand, looksLikeBackground, looksLikeForeground, naturalCompare, splitPath, formatNumber, safeRegex } from '../src/lib/classify';
+import { assignBrands, classifyNumber, detectBrand, looksLikeBackground, looksLikeForeground, naturalCompare, splitPath, formatNumber, safeRegex } from '../src/lib/classify';
 
 test('brand detection by mode / collection name', () => {
   assert.equal(detectBrand('Commerzbank')?.name, 'Commerzbank');
@@ -11,6 +11,16 @@ test('brand detection by mode / collection name', () => {
   assert.equal(detectBrand('rounded'), null, 'short matcher must not match inside words');
   assert.equal(detectBrand('Mode 1'), null);
   assert.equal(detectBrand('Light'), null);
+});
+
+test('modes without a brand name fall back to Commerzbank', () => {
+  const names = (c: string, m: string[], fb?: string | null) => assignBrands(c, m, undefined, fb).map((b) => b?.name ?? null);
+  assert.deepEqual(names('COCO Themes', ['Light', 'Dark', 'Comdirect Light', 'Comdirect Dark']), ['Commerzbank', 'Commerzbank', 'comdirect', 'comdirect']);
+  assert.deepEqual(names('Dimensions Tokens', ['Value', 'Comdirect']), ['Commerzbank', 'comdirect']);
+  assert.deepEqual(names('Typography Tokens', ['Default 100%', 'Large 110%', 'X Large 200%', 'Comdirect']), ['Commerzbank', 'Commerzbank', 'Commerzbank', 'comdirect']);
+  assert.deepEqual(names('Primitives', ['Value']), [null], 'single-mode collections stay brand-neutral');
+  assert.deepEqual(names('comdirect theme', ['Light', 'Dark']), ['comdirect', 'comdirect'], 'collection named after a brand');
+  assert.deepEqual(names('COCO Themes', ['Light', 'Comdirect'], null), [null, 'comdirect'], 'fallback can be switched off');
 });
 
 test('number categories', () => {
@@ -27,6 +37,9 @@ test('number categories', () => {
   assert.equal(classifyNumber('breakpoint/md'), 'size');
   assert.equal(classifyNumber('elevation/2'), 'elevation');
   assert.equal(classifyNumber('foo'), 'number');
+  assert.equal(classifyNumber('letter-spacing/LS-body1'), 'typography', 'letter-spacing is not layout spacing');
+  assert.equal(classifyNumber('line-height/LH-h1'), 'typography');
+  assert.equal(classifyNumber('Inner Spacing/inner-spacing-2XL'), 'spacing');
 });
 
 test('path splitting', () => {

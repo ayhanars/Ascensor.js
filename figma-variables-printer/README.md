@@ -16,34 +16,49 @@ Each run places a row of frames next to each other, to the right of your existin
 | Frame | Content |
 | --- | --- |
 | Overview | Title, brands, list of frames, and how to read the accessibility results. |
-| Collection | One column per mode (brand). Colours are grouped into Text, Icon, Background and Other tables. Each swatch is bound to its variable and pinned to the mode, so it stays live. Numbers are split into Spacing, Radius, Sizes, Stroke widths, Typography, Opacity, Elevation, with bars and shapes. Strings and booleans are listed per mode. An optional contrast matrix per mode shows text and icon colours against backgrounds. |
-| Text styles | Sample set in the style, full spec, bound variables, and the contrast the style needs (3:1 large text, 4.5:1 otherwise). |
+| Collection | One column per mode, grouped by brand. Colours are grouped into Text, Icon, Background, Border and Other tables. Each swatch is bound to its variable and pinned to the mode, so it stays live. Numbers are split into Spacing, Radius, Sizes, Stroke widths, Typography, Opacity, Elevation, with bars and shapes. Strings and booleans are listed per mode. An optional contrast matrix per mode shows text and icon colours against backgrounds. |
+| Text styles | One sample column per mode, with resolved font, size and spacing, and the contrast the style needs in that mode. |
 | Effect styles | Live preview card per shadow or blur, with offset, blur, spread, colour and bound variables. |
 | Colour styles | Swatch, value and bound variable, with the same contrast pairing as variables. |
 
-## Accessibility: text and icons on their real backgrounds
+## Brands
 
-Only semantic collections are checked. Each collection has a *Check accessibility* box. It is
-off by default for collections that look global or primitive (names such as Global, Primitives,
-Core, Palette, Tokens), because a raw palette colour has no fixed background.
+Modes named after a brand get its badge (comdirect: "Comdirect Light", "Comdirect"). Modes
+without a brand word, such as Light, Dark, Value or Default 100%, count as **Commerzbank** in any
+collection with two or more modes. You can change this under *Modes without a brand name*.
+Tables and text styles show a brand band above the mode columns, so Commerzbank and comdirect
+columns are grouped.
 
-Inside a checked collection, each colour is recognised from its name as **text**, **icon**,
-**background** or other. Each text or icon colour is then checked against the backgrounds it is
-meant for, in the same brand mode:
+## Accessibility: text and icons on the backgrounds they are used on
 
-1. A colour that names its background is checked on that background: `text/on-brand` on
-   `bg/brand`, `icon/on-primary` on `primary` or `bg/primary`, `text/inverse` on `bg/inverse`.
-2. Every other text or icon colour, such as `text/default`, is checked on the remaining
-   backgrounds (page, surface, subtle…), not on the backgrounds that belong to on-* tokens.
-3. If no background matches, it is checked on all backgrounds and the row says so.
+Only text and icon colours are scored, and only in collections ticked *Check accessibility*. That
+box is off by default for global and primitive collections. Border colours get their own group and
+are not scored.
 
-Text needs **4.5:1** (WCAG 1.4.3, AA). Icons need **3:1** (WCAG 1.4.11, non-text). Tokens named
-*disabled* are shown but exempt. Each cell shows the worst pairs first, each with an "Aa" or icon
-chip previewing the real combination. APCA Lc is shown alongside, for information. The collection
-header sums up pairs checked, passed and failed per brand.
+Each colour name is reduced to its qualifiers. The plugin drops role words (text, icon,
+background, border), filler (color, colours), states (hover, pressed, active, disabled) and
+*inverse*. A text or icon colour is then checked only on backgrounds that fit it:
 
-The words that mark text, icon and background colours can be changed in the panel under
-*How colours are recognised*.
+| Text / icon colour | Checked on |
+| --- | --- |
+| `color-text-button-primary` | `color-background-button-primary`, and its pressed or hover fills. Not secondary, not other components. |
+| `color-text-default`, `-subtle`, `-success` | Generic surfaces (surface, page, canvas, default…), plus a background with the same intent word (`background-success`). |
+| `color-text-default-inverse` | Inverse generic surfaces only. Inverse always pairs with inverse. |
+| `color-text-controls-active` | `color-background-controls-active`. A named state must match. |
+| `text/on-brand` | `bg/brand`. |
+| `color-text-tooltip` with no tooltip background | Not checked. It is listed under *Not checked* rather than scored against everything. |
+
+Text needs **4.5:1** (WCAG 1.4.3, AA) and icons **3:1** (WCAG 1.4.11). Disabled tokens are shown
+but exempt. Each cell lists the worst pairs first, with an "Aa" or icon chip previewing the real
+combination. *Preview pairs* on a collection card shows the pairing before you print.
+
+## Text styles per mode
+
+Text styles are shown once per mode of the collection their variables come from. For example,
+Default 100% · Large 110% · X Large 200% · Comdirect, each with the font, size and spacing that mode
+resolves to. Every font family a style can resolve to in any mode is loaded first, so a style
+whose font family is a variable (one font for Commerzbank, another for comdirect) renders in both.
+Only a family that Figma cannot access on this computer is flagged.
 
 ## Progress and stopping
 
@@ -77,8 +92,9 @@ In the Figma desktop app: **Plugins → Development → Import plugin from manif
 
 1. Tick the collections and modes to print. Brand badges show which modes were detected as
    Commerzbank / comdirect; edit the matchers under **Brands** if your mode names differ.
-2. Tick *Check accessibility* on the semantic collections. Each card shows how many text, icon
-   and background colours were recognised.
+2. Tick *Check accessibility* on the semantic collections. Each card shows how many text, icon,
+   background and border colours were recognised. *Preview pairs* lists which backgrounds each
+   text and icon colour will be checked on.
 3. **Print to canvas**. With *Replace the previous printout* on, re-running swaps the old frames
    in place.
 

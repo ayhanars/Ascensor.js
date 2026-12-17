@@ -23,7 +23,7 @@ export interface CollectionSummary {
   modesUnknown?: boolean;
   brand: string | null;
   /** how the colour tokens were recognised (library collections: from the variable list) */
-  roleCounts: { text: number; icon: number; bg: number };
+  roleCounts: { text: number; icon: number; bg: number; border: number };
   /** suggested default for the accessibility check: on for semantic, off for global / primitive */
   a11yDefault: boolean;
 }
@@ -65,6 +65,8 @@ export interface Config {
     max: number; // max rows/cols per axis
   };
   brands: BrandSpec[];
+  /** brand for modes without a brand word (in collections with 2+ modes); null = none */
+  fallbackBrand: string | null;
   bindSwatches: boolean;
   replacePrevious: boolean;
   /** show scopes / code syntax / descriptions in the name column */
@@ -77,7 +79,17 @@ export type UiToMain =
   /** stop a running generation; the partial sheet is removed */
   | { type: 'stop' }
   /** close the plugin */
-  | { type: 'cancel' };
+  | { type: 'cancel' }
+  /** show how a local collection's text/icon colours would be paired */
+  | { type: 'preview-pairs'; id: string; roles: RolePatterns };
+
+export interface PairPreviewItem {
+  name: string;
+  role: 'text' | 'icon';
+  bgs: string[];
+  how: string;
+  paired: boolean;
+}
 
 export interface ProgressPayload {
   /** current step, e.g. "Brand · Colours · 120" */
@@ -93,9 +105,10 @@ export interface ProgressPayload {
 }
 
 export type MainToUi =
-  | { type: 'ready'; fileName: string; collections: CollectionSummary[]; styles: StyleCounts; savedConfig: Partial<Config> | null; defaultRoles: RolePatterns }
+  | { type: 'ready'; fileName: string; collections: CollectionSummary[]; styles: StyleCounts; savedConfig: Partial<Config> | null; defaultRoles: RolePatterns; defaultFallbackBrand: string }
   | { type: 'libraries'; collections: CollectionSummary[]; error?: string }
   | ({ type: 'progress' } & ProgressPayload)
   | { type: 'done'; nodeCount: number; frameCount: number; warnings: string[]; seconds: number; failures: number; checks: number }
   | { type: 'cancelled'; seconds: number }
+  | { type: 'pairs'; id: string; items: PairPreviewItem[]; roleCounts: { text: number; icon: number; bg: number; border: number } }
   | { type: 'error'; message: string };

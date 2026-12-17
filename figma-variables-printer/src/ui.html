@@ -46,6 +46,10 @@
   .bar.indeterminate > i { width: 30% !important; animation: slide 1.1s ease-in-out infinite; }
   @keyframes slide { from { left: -30%; } to { left: 100%; } }
   .stall { color: var(--figma-color-text-warning, #b86200); }
+  .preview { margin: 6px 0 0 22px; font-size: 10px; }
+  .preview ul { margin: 4px 0 0; padding: 0 0 0 14px; max-height: 220px; overflow: auto; }
+  .preview li { margin: 1px 0; }
+  .preview .no { color: var(--figma-color-text-warning, #b86200); }
   #log { margin: 4px 0 0; max-height: 160px; overflow: auto; font: 10px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
   .warn { background: var(--figma-color-bg-warning-tertiary, #fff6d6); border-radius: 6px; padding: 6px 8px; margin: 8px 0; max-height: 140px; overflow: auto; white-space: pre-wrap; font-size: 10px; }
   .err { background: var(--figma-color-bg-danger-tertiary, #ffe5e5); border-radius: 6px; padding: 6px 8px; margin: 8px 0; white-space: pre-wrap; font-size: 10px; }
@@ -84,6 +88,7 @@
     <div class="row"><span class="fixed muted" style="width:76px">Text words</span><input type="text" id="roleText" /></div>
     <div class="row"><span class="fixed muted" style="width:76px">Icon words</span><input type="text" id="roleIcon" /></div>
     <div class="row"><span class="fixed muted" style="width:76px">Background</span><input type="text" id="roleBg" /></div>
+    <div class="row"><span class="fixed muted" style="width:76px">Border words</span><input type="text" id="roleBorder" title="Borders are printed in their own group and not scored" /></div>
     <div class="row"><span class="fixed muted" style="width:76px">Matrix max</span><input type="number" id="matrixMax" min="2" max="60" value="30" title="Maximum rows and columns in the contrast matrix" /></div>
     <button class="small" id="resetRoles">Reset to defaults</button>
   </details>
@@ -92,6 +97,11 @@
   <div class="hint" style="margin-left:0">Modes and collections whose names contain a matcher get the brand badge. Short matchers (≤ 3 chars) must match a whole word.</div>
   <div id="brands"></div>
   <button class="small" id="addBrand">+ Add brand</button>
+  <div class="row" style="margin-top:8px">
+    <span class="fixed muted">Modes without a brand name</span>
+    <select id="fallbackBrand"></select>
+  </div>
+  <div class="hint" style="margin-left:0">Used in collections with two or more modes, e.g. Light / Dark next to Comdirect Light / Comdirect Dark, or Value next to Comdirect.</div>
 
   <h2>Output</h2>
   <label><input type="checkbox" id="bindSwatches" checked /> Bind swatches to variables (stay in sync, per-mode)</label>
@@ -121,7 +131,8 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const send = (msg) => parent.postMessage({ pluginMessage: msg }, '*');
-  let defaultRoles = { text: '', icon: '', bg: '' };
+  let defaultRoles = { text: '', icon: '', bg: '', border: '' };
+  let fallbackBrand = 'Commerzbank';
   const DEFAULT_BRANDS = [
     { name: 'Commerzbank', match: ['commerzbank', 'coba', 'cb'], badgeBg: '#FFCC33', badgeFg: '#002E3C' },
     { name: 'comdirect', match: ['comdirect', 'codi', 'cd'], badgeBg: '#1B2A4A', badgeFg: '#FFF100' },
@@ -132,7 +143,19 @@
   let brands = DEFAULT_BRANDS.map((b) => ({ ...b, match: [...b.match] }));
   let saved = null;
 
-  function setRoles(r) { $('roleText').value = r.text || defaultRoles.text; $('roleIcon').value = r.icon || defaultRoles.icon; $('roleBg').value = r.bg || defaultRoles.bg; }
+  function setRoles(r) { $('roleText').value = r.text || defaultRoles.text; $('roleIcon').value = r.icon || defaultRoles.icon; $('roleBg').value = r.bg || defaultRoles.bg; $('roleBorder').value = r.border || defaultRoles.border; }
+  function currentRoles() {
+    return { text: $('roleText').value.trim() || defaultRoles.text, icon: $('roleIcon').value.trim() || defaultRoles.icon, bg: $('roleBg').value.trim() || defaultRoles.bg, border: $('roleBorder').value.trim() || defaultRoles.border };
+  }
+  function renderFallback() {
+    $('fallbackBrand').innerHTML = brands.map((b) => `<option value="${esc(b.name)}" ${b.name === fallbackBrand ? 'selected' : ''}>${esc(b.name)}</option>`).join('') +
+      `<option value="" ${!fallbackBrand ? 'selected' : ''}>No brand</option>`;
+  }
+  $('fallbackBrand').onchange = (e) => { fallbackBrand = e.target.value; renderCollections(); };
+  /** same rule as the plugin: mode name, else collection name, else the fallback for 2+ modes */
+  function modeBrand(c, m) {
+    return brandFor(m.name) || brandFor(c.name) || (c.modes.length >= 2 && fallbackBrand ? brands.find((b) => b.name === fallbackBrand) || null : null);
+  }
   $('resetRoles').onclick = () => setRoles(defaultRoles);
 
   function brandFor(name) {
@@ -165,11 +188,12 @@
     const b = brands[+row.dataset.i]; const k = e.target.dataset.k;
     if (k === 'match') b.match = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
     else b[k] = e.target.value;
+    if (k === 'name') renderFallback();
     renderCollections();
   });
   $('brands').addEventListener('click', (e) => {
     const i = e.target.dataset.remove; if (i === undefined) return;
-    brands.splice(+i, 1); renderBrands(); renderCollections();
+    brands.splice(+i, 1); renderBrands(); renderFallback(); renderCollections();
   });
   $('addBrand').onclick = () => { brands.push({ name: 'Brand', match: [], badgeBg: '#444444', badgeFg: '#FFFFFF' }); renderBrands(); };
 
@@ -181,11 +205,11 @@
       const checked = prev ? true : (saved && saved.collections) ? saved.collections.some((s) => s.id === c.id) : !c.isLibrary;
       const savedChoice = saved && saved.collections ? saved.collections.find((s) => s.id === c.id) : null;
       const a11y = prev ? prev.a11y : savedChoice && typeof savedChoice.a11y === 'boolean' ? savedChoice.a11y : c.a11yDefault;
-      const rc = c.roleCounts || { text: 0, icon: 0, bg: 0 };
-      const roleInfo = c.colorCount ? `${rc.text} text · ${rc.icon} icon · ${rc.bg} background colours recognised` : 'no colours';
+      const rc = c.roleCounts || { text: 0, icon: 0, bg: 0, border: 0 };
+      const roleInfo = c.colorCount ? `${rc.text} text · ${rc.icon} icon · ${rc.bg} background · ${rc.border || 0} border colours` : 'no colours';
       const modes = c.modesUnknown ? '<span class="muted">All modes · imported from the library when you print (slower, needs network)</span>' : c.modes.map((m) => {
         const mChecked = prev ? prev.modeIds.includes(m.modeId) : (saved && saved.collections) ? (saved.collections.find((s) => s.id === c.id) || { modeIds: c.modes.map((x) => x.modeId) }).modeIds.includes(m.modeId) : true;
-        return `<label><input type="checkbox" data-mode="${esc(m.modeId)}" data-col="${esc(c.id)}" ${mChecked ? 'checked' : ''}/> ${esc(m.name)} ${badge(brandFor(m.name))}</label>`;
+        return `<label><input type="checkbox" data-mode="${esc(m.modeId)}" data-col="${esc(c.id)}" ${mChecked ? 'checked' : ''}/> ${esc(m.name)} ${badge(modeBrand(c, m))}</label>`;
       }).join('');
       return `<div class="card">
         <label><input type="checkbox" data-collection="${esc(c.id)}" ${checked ? 'checked' : ''}/> <b>${esc(c.name)}</b> ${badge(brandFor(c.name))}
@@ -193,8 +217,27 @@
           <span class="muted">· ${c.variableCount} vars${c.isLibrary ? '' : ` · ${c.colorCount} colours`}</span></label>
         <div class="modes">${modes}</div>
         <label class="a11y" style="margin:4px 0 0 22px"><input type="checkbox" data-a11y="${esc(c.id)}" ${a11y ? 'checked' : ''} ${c.colorCount ? '' : 'disabled'}/> Check accessibility <span class="muted">· ${roleInfo}${c.a11yDefault ? '' : ' · looks global / primitive'}</span></label>
+        ${!c.isLibrary && c.colorCount ? `<div class="preview" data-preview="${esc(c.id)}">${previews[c.id] || `<button class="small" data-preview-btn="${esc(c.id)}">Preview pairs</button>`}</div>` : ''}
       </div>`;
     }).join('') + (librariesState === 'loading' ? '<div class="muted" style="margin-top:4px">Looking for library collections…</div>' : librariesState === 'error' ? '<div class="muted" style="margin-top:4px">Library collections could not be listed.</div>' : '');
+  }
+  const previews = {};
+  $('collections').addEventListener('click', (e) => {
+    const id = e.target.dataset && e.target.dataset.previewBtn;
+    if (!id) return;
+    e.preventDefault();
+    e.target.disabled = true; e.target.textContent = 'Working out pairs…';
+    send({ type: 'preview-pairs', id, roles: currentRoles() });
+  });
+  function renderPreview(msg) {
+    const paired = msg.items.filter((i) => i.paired);
+    const unpaired = msg.items.filter((i) => !i.paired);
+    const li = (i) => `<li class="${i.paired ? '' : 'no'}"><b>${esc(i.name.split('/').pop())}</b> (${i.role}) → ${i.paired ? esc(i.bgs.map((b) => b.split('/').pop()).slice(0, 4).join(', ')) + (i.bgs.length > 4 ? ` +${i.bgs.length - 4}` : '') : 'not checked'} <span class="muted">· ${esc(i.how)}</span></li>`;
+    previews[msg.id] = `<details open><summary>${paired.length} text/icon colours paired · ${unpaired.length} not paired · ${msg.items.reduce((n, i) => n + i.bgs.length, 0)} pairs per mode</summary>
+      <ul>${unpaired.map(li).join('')}${paired.map(li).join('')}</ul></details>
+      <button class="small" data-preview-btn="${esc(msg.id)}">Refresh</button>`;
+    const el = document.querySelector(`[data-preview="${CSS.escape(msg.id)}"]`);
+    if (el) el.innerHTML = previews[msg.id];
   }
   function selectedCollections() {
     return Array.from(document.querySelectorAll('input[data-collection]:checked')).map((el) => {
@@ -216,6 +259,7 @@
     if (s.matrix && s.matrix.max) $('matrixMax').value = s.matrix.max;
     if (s.roles) setRoles(s.roles);
     if (Array.isArray(s.brands) && s.brands.length) brands = s.brands.map((b) => ({ ...b, match: [...(b.match || [])] }));
+    if ('fallbackBrand' in s) fallbackBrand = s.fallbackBrand || '';
     if (typeof s.bindSwatches === 'boolean') $('bindSwatches').checked = s.bindSwatches;
     if (typeof s.replacePrevious === 'boolean') $('replacePrevious').checked = s.replacePrevious;
     if (typeof s.showMeta === 'boolean') $('showMeta').checked = s.showMeta;
@@ -229,7 +273,8 @@
       collections: selectedCollections(),
       sections,
       contrast: { showApca: $('showApca').checked },
-      roles: { text: $('roleText').value.trim() || defaultRoles.text, icon: $('roleIcon').value.trim() || defaultRoles.icon, bg: $('roleBg').value.trim() || defaultRoles.bg },
+      roles: currentRoles(),
+      fallbackBrand: fallbackBrand || null,
       matrix: { max: +$('matrixMax').value || 30 },
       brands,
       bindSwatches: $('bindSwatches').checked,
@@ -310,13 +355,15 @@
     const msg = e.data.pluginMessage; if (!msg) return;
     if (msg.type === 'ready') {
       collections = msg.collections; saved = msg.savedConfig;
-      defaultRoles = msg.defaultRoles; setRoles(defaultRoles);
+      defaultRoles = msg.defaultRoles; setRoles(defaultRoles); fallbackBrand = msg.defaultFallbackBrand;
       $('fileName').textContent = `${msg.fileName} · ${collections.length} collection${collections.length === 1 ? '' : 's'} · ${msg.styles.text} text / ${msg.styles.effect} effect / ${msg.styles.paint} colour styles`;
       $('cntText').textContent = msg.styles.text; $('cntEffect').textContent = msg.styles.effect; $('cntPaint').textContent = msg.styles.paint;
       $('title').value = `Design tokens · ${msg.fileName}`;
       applySaved(saved);
-      renderBrands(); renderCollections();
+      renderBrands(); renderFallback(); renderCollections();
       $('generate').disabled = false; $('status').textContent = 'Ready';
+    } else if (msg.type === 'pairs') {
+      renderPreview(msg);
     } else if (msg.type === 'libraries') {
       librariesState = msg.error ? 'error' : 'done';
       collections = collections.filter((c) => !c.isLibrary).concat(msg.collections);

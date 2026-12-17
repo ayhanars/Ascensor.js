@@ -20,11 +20,14 @@ test('init reports local collections first, then libraries, without importing an
   await onmessage({ type: 'init' });
   const ready = lastOfType('ready');
   assert.equal(ready.fileName, 'Design System');
-  assert.equal(ready.collections.length, 2);
+  assert.equal(ready.collections.length, 3);
+  assert.equal(ready.defaultFallbackBrand, 'Commerzbank');
+  const typo = ready.collections.find((c: any) => c.name === 'Typography Tokens');
+  assert.deepEqual(typo.modes.map((m: any) => m.brand), ['Commerzbank', 'comdirect'], 'unnamed mode falls back to Commerzbank');
   assert.ok(ready.defaultRoles.text.includes('text'));
   const brand = ready.collections.find((c: any) => c.name === 'Brand');
   assert.deepEqual(brand.modes.map((m: any) => m.brand), ['Commerzbank', 'comdirect']);
-  assert.deepEqual(brand.roleCounts, { text: 5, icon: 2, bg: 4 });
+  assert.deepEqual(brand.roleCounts, { text: 6, icon: 2, bg: 4, border: 2 });
   assert.equal(brand.a11yDefault, true, 'semantic collection is checked by default');
   const prim = ready.collections.find((c: any) => c.name === 'Primitives');
   assert.equal(prim.a11yDefault, false, 'global / primitive tokens are not checked by default');
@@ -46,6 +49,7 @@ const fullConfig = () => ({
   contrast: { showApca: true },
   roles: lastOfType('ready')?.defaultRoles,
   matrix: { max: 30 },
+  fallbackBrand: 'Commerzbank',
   brands: [
     { name: 'Commerzbank', match: ['commerzbank', 'coba', 'cb'], badgeBg: '#FFCC33', badgeFg: '#002E3C' },
     { name: 'comdirect', match: ['comdirect', 'codi', 'cd'], badgeBg: '#1B2A4A', badgeFg: '#FFF100' },
@@ -65,11 +69,11 @@ test('generate prints one frame per collection and style group, side by side', a
   assert.equal(err, undefined, err && err.message);
   const done = lastOfType('done');
   assert.ok(done);
-  assert.equal(done.frameCount, 7);
+  assert.equal(done.frameCount, 8);
 
   const frames = sheets();
   assert.deepEqual(frames.map((f) => f.name.replace('Design tokens · test · ', '')),
-    ['Overview', 'Brand', 'Primitives', 'Shared tokens', 'Text styles', 'Effect styles', 'Colour styles']);
+    ['Overview', 'Brand', 'Primitives', 'Typography Tokens', 'Shared tokens', 'Text styles', 'Effect styles', 'Colour styles']);
   for (let k = 1; k < frames.length; k++) {
     assert.equal(frames[k].y, frames[0].y, 'top-aligned');
     assert.ok(frames[k].x > frames[k - 1].x, 'left to right');
@@ -83,7 +87,8 @@ test('progress is fine-grained, monotonic and ends at 100 %', () => {
   const prog = state.posted.filter((m) => m.type === 'progress');
   const phases = [...new Set(prog.map((m) => m.phase))];
   for (const p of ['Loading fonts', 'Reading variables', 'Importing library variables', 'Reading styles', 'Overview',
-    'Brand · Text colours · 5', 'Brand · Icon colours · 2', 'Brand · Background colours · 4', 'Primitives · Colours · 8',
+    'Loading text style fonts', 'Brand · Text colours · 6', 'Brand · Icon colours · 2', 'Brand · Background colours · 4',
+    'Brand · Border colours · 2 · not checked', 'Primitives · Colours · 8', 'Typography Tokens · Typography numbers · 2',
     'Brand · Contrast matrix · Commerzbank', 'Text styles · 3', 'Effect styles · 2', 'Colour styles · 4', 'Placing on canvas']) {
     assert.ok(phases.includes(p), `phase "${p}" reported; got ${phases.join(' | ')}`);
   }
@@ -91,7 +96,7 @@ test('progress is fine-grained, monotonic and ends at 100 %', () => {
   for (let k = 1; k < render.length; k++) assert.ok(render[k].pct >= render[k - 1].pct, `pct went backwards at ${render[k].detail}`);
   assert.ok(render.length > 60, `expected fine-grained updates, got ${render.length}`);
   assert.equal(render[render.length - 1].pct, 100, 'planned units match the work done');
-  assert.ok(render.some((m) => /^\d+ \/ 5 · colour\/text\/muted$/.test(m.detail)), 'detail names the variable being drawn');
+  assert.ok(render.some((m) => /^\d+ \/ 6 · colour\/text\/muted$/.test(m.detail)), 'detail names the variable being drawn');
   assert.ok(render.some((m) => m.pct > 0 && m.pct < 50) && render.some((m) => m.pct > 50 && m.pct < 100));
   assert.ok(render[render.length - 1].nodes > render[0].nodes, 'layer count grows');
 });
@@ -101,13 +106,20 @@ test('semantic collection: text and icons are checked on their own backgrounds p
   const has = (s: string | RegExp) => assert.ok(t.some((x) => (typeof s === 'string' ? x.includes(s) : s.test(x))), `expected text matching ${s}`);
   const not = (s: RegExp) => assert.ok(!t.some((x) => s.test(x)), `unexpected text matching ${s}`);
   has('Commerzbank'); has('comdirect');
-  has(/^Accessibility: \d+ pairs checked · \d+ pass · \d+ fail \(Commerzbank \d+(, comdirect \d+)?\) · \d+ exempt$/);
+  has(/^Accessibility: \d+ pairs checked · \d+ pass · \d+ fail \(Commerzbank \d+(, comdirect \d+)?\) · \d+ exempt · 1 colours not paired$/);
   // roles and pairing explained per token
   has('Text · needs text ≥ 4.5:1 AA (WCAG 1.4.3)');
   has('Icon · needs icon ≥ 3:1 (WCAG 1.4.11)');
   has('Text · disabled, exempt from WCAG');
-  has('checked on 1 · its own background'); // on-brand → bg/brand
-  has('checked on 3 · default backgrounds'); // text/default → page, overlay, broken
+  has('checked on 1 · its own background (on brand)'); // on-brand → bg/brand
+  has('checked on 2 · generic surfaces'); // text/default → page, overlay; not brand, not the broken one
+  has('not checked · no background named like it'); // text/tooltip
+  has('Not checked · 1 text / icon colour without a matching background');
+  has('colour/text/tooltip');
+  has('Border colours · 2 · not checked');
+  has('Border · not checked (only text and icons are)');
+  // brand band above the mode columns
+  has(/^(Commerzbank|comdirect)$/);
   has(/^Background · \d+ text\/icon colours checked on it$/);
   // grey #888888 on white: 3.54. Fails as text (AA large only), passes as an icon (3:1).
   has('3.54 · AA large');
@@ -136,7 +148,7 @@ test('other sections still print', () => {
   has('↳ colour/yellow/500'); has('↳ colour/grey/900 → opacity/50 (opacity)'); has('50%');
   has('Spacing · '); has('Radius · '); has('Sizes · '); has('bar clipped at'); has('Gotham'); has('true'); has('hidden');
   has('Main brand accent'); has('--color-brand-primary'); has('1 motion (easing / timing) variable not printed.');
-  has('Large text'); has('Body text'); has('↳ fontSize ← font/size/lg'); has('⚠ font unavailable in this file');
+  has('Large text · 3:1'); has('Body text · 4.5:1'); has('↳ fontSize ← font/size/h1'); has('↳ fontFamily ← font/family/heading');
   has('Drop shadow · x 0 y 4 blur 12 spread 0 · #000000 16%'); has('Background blur · 20');
   has('linear gradient · #FFCC33 → #002E3C'); has('↳ color ← colour/brand/primary');
   // colour styles use the same pairing: Text/Default (#111) on Background/Page (#fff)
@@ -149,6 +161,39 @@ test('other sections still print', () => {
   const bound = sheets().flatMap((f) => f.findAll((n) => n.fills.some((x: any) => x.boundVariables?.color)));
   assert.ok(bound.length >= 13);
   assert.ok(sheet('Brand').findAll((n) => n.explicitVariableModes['VariableCollectionId:brand'] === 'codi').length > 0);
+});
+
+test('text styles get one column per mode of their typography collection, with that mode\'s font', () => {
+  const ts = sheet('Text styles');
+  const t = texts(ts);
+  assert.ok(t.includes('Default 100%') && t.includes('Comdirect'), 'one column per mode');
+  assert.ok(t.includes('Commerzbank') && t.includes('comdirect'), 'brand band over the columns');
+  assert.ok(t.includes('Roboto Bold · 32'), 'H1 in Default 100% resolves to Roboto 32');
+  assert.ok(t.includes('Inter Bold · 28'), 'H1 in Comdirect resolves to Inter 28');
+  assert.ok(!t.some((x) => x.startsWith('⚠') && !x.includes('Gotham')), `only the genuinely missing font is flagged: ${t.filter((x) => x.startsWith('⚠')).join(' | ')}`);
+  assert.ok(t.includes('⚠ font Gotham is not available to Figma here'));
+  const h1 = ts.findAll((n) => n.textStyleId === 'S:h1');
+  assert.equal(h1.length, 2, 'H1 applied in both modes');
+  assert.deepEqual(h1.map((n: any) => `${n.fontName.family} ${n.fontSize}`), ['Roboto 32', 'Inter 28']);
+  const done = lastOfType('done');
+  assert.ok(done.warnings.some((w: string) => w.includes('Font family "Gotham" is not available')), done.warnings.join('\n'));
+  // typography collection: letter-spacing is typography, not spacing; brands by fallback
+  const ty = texts(sheet('Typography Tokens'));
+  assert.ok(ty.includes('Typography numbers · 2') && !ty.some((x) => x.startsWith('Spacing')));
+  assert.ok(ty.includes('Commerzbank') && ty.includes('comdirect'));
+  assert.ok(!ty.some((x) => x.startsWith('No accessibility check')), 'no colour, no accessibility message');
+});
+
+test('pair preview explains the pairing before printing', async () => {
+  state.posted.length = 0;
+  await onmessage({ type: 'preview-pairs', id: 'VariableCollectionId:brand', roles: lastOfType('ready')?.defaultRoles ?? {} });
+  const msg = lastOfType('pairs');
+  assert.ok(msg);
+  assert.deepEqual(msg.roleCounts, { text: 6, icon: 2, bg: 4, border: 2 });
+  const by = (n: string) => msg.items.find((i: any) => i.name === n);
+  assert.deepEqual(by('colour/text/on-brand').bgs, ['colour/bg/brand']);
+  assert.equal(by('colour/text/tooltip').paired, false);
+  assert.ok(!msg.items.some((i: any) => i.name.includes('border')), 'borders are not paired');
 });
 
 test('re-running replaces all previous frames in place', async () => {
