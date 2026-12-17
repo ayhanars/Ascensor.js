@@ -67,8 +67,12 @@ export interface FrameOpts {
   clip?: boolean;
 }
 
+/** Number of layers created since the last reset; reported in progress messages. */
+export const created = { count: 0 };
+
 export function frame(name: string, o: FrameOpts = {}): FrameNode {
   const f = figma.createFrame();
+  created.count++;
   f.name = name;
   const dir = o.dir ?? 'VERTICAL';
   f.layoutMode = dir === 'NONE' ? 'NONE' : dir;
@@ -135,6 +139,7 @@ export interface TextOpts {
 
 export function text(str: string, o: TextOpts = {}): TextNode {
   const t = figma.createText();
+  created.count++;
   t.fontName = o.mono ? MONO : FONTS[o.weight ?? 'Regular'];
   t.characters = str.length ? str : ' ';
   t.fontSize = o.size ?? 12;

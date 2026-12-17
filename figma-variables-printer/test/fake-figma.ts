@@ -11,6 +11,7 @@ export interface FakeState {
   nodes: FakeNode[];
   closed: boolean;
   storage: Record<string, unknown>;
+  imported: string[];
 }
 
 const fontKey = (f: { family: string; style: string }) => `${f.family}::${f.style}`;
@@ -174,7 +175,7 @@ export interface FakeDoc {
 
 export function installFakeFigma(doc: FakeDoc): FakeState {
   const state: FakeState = {
-    posted: [], notifications: [], loadedFonts: new Set(), nodes: [], closed: false, storage: {},
+    posted: [], notifications: [], loadedFonts: new Set(), nodes: [], closed: false, storage: {}, imported: [],
     availableFonts: new Set(['Inter::Regular', 'Inter::Medium', 'Inter::Semi Bold', 'Inter::Bold', 'Roboto Mono::Regular']),
   };
   (globalThis as any).__fakeStyles = { text: doc.textStyles, effect: doc.effectStyles };
@@ -216,9 +217,11 @@ export function installFakeFigma(doc: FakeDoc): FakeState {
     getLocalPaintStylesAsync: async () => doc.paintStyles,
     variables: {
       getLocalVariableCollectionsAsync: async () => doc.collections,
+      getLocalVariablesAsync: async () => doc.variables,
       getVariableByIdAsync: async (id: string) => varById.get(id) ?? null,
       getVariableCollectionByIdAsync: async (id: string) => colById.get(id) ?? null,
       importVariableByKeyAsync: async (key: string) => {
+        state.imported.push(key);
         for (const lib of doc.libraryCollections ?? []) { const v = lib.variables.find((x) => x.key === key); if (v) return v; }
         throw new Error(`no library variable with key ${key}`);
       },
@@ -285,6 +288,10 @@ export function sampleDoc(): FakeDoc {
     mk('bgbrand', 'colour/bg/brand', 'COLOR', BRAND, { coba: alias('VariableID:petrol'), codi: alias('VariableID:navy') }),
     mk('overlay', 'colour/bg/overlay', 'COLOR', BRAND, { coba: { color: alias('VariableID:grey900'), opacity: alias('VariableID:op50') }, codi: { color: rgb('#000000'), opacity: alias('VariableID:op50') } }),
     mk('broken', 'colour/bg/broken', 'COLOR', BRAND, { coba: alias('VariableID:does-not-exist'), codi: rgb('#123456') }),
+    mk('onbrand', 'colour/text/on-brand', 'COLOR', BRAND, { coba: alias('VariableID:white'), codi: alias('VariableID:yellow100') }),
+    mk('textdis', 'colour/text/disabled', 'COLOR', BRAND, { coba: rgb('#CCCCCC'), codi: rgb('#CCCCCC') }),
+    mk('icondef', 'colour/icon/default', 'COLOR', BRAND, { coba: alias('VariableID:grey500'), codi: alias('VariableID:navy') }),
+    mk('icononbrand', 'colour/icon/on-brand', 'COLOR', BRAND, { coba: alias('VariableID:yellow500'), codi: alias('VariableID:yellow100') }),
     mk('hidden', 'colour/internal/hidden', 'COLOR', BRAND, { coba: rgb('#FF00FF'), codi: rgb('#00FFFF') }, { hiddenFromPublishing: true }),
     mk('radsm', 'radius/sm', 'FLOAT', BRAND, { coba: 2, codi: 8 }),
     mk('radlg', 'radius/lg', 'FLOAT', BRAND, { coba: 8, codi: 24 }),
@@ -318,6 +325,8 @@ export function sampleDoc(): FakeDoc {
     ],
     paintStyles: [
       { id: 'P:1', name: 'Brand/Primary', description: '', paints: [{ type: 'SOLID', color: rgb('#FFCC33'), opacity: 1, visible: true, boundVariables: { color: alias('VariableID:primary') } }] },
+      { id: 'P:3', name: 'Text/Default', description: '', paints: [{ type: 'SOLID', color: rgb('#111111'), opacity: 1, visible: true }] },
+      { id: 'P:4', name: 'Background/Page', description: '', paints: [{ type: 'SOLID', color: rgb('#FFFFFF'), opacity: 1, visible: true }] },
       { id: 'P:2', name: 'Brand/Gradient', description: '', paints: [{ type: 'GRADIENT_LINEAR', gradientStops: [{ position: 0, color: rgb('#FFCC33') }, { position: 1, color: rgb('#002E3C') }], gradientTransform: [[1, 0, 0], [0, 1, 0]], visible: true }] },
     ],
   };

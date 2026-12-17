@@ -34,7 +34,19 @@
   .footer { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: var(--figma-color-bg, #fff); border-top: 1px solid var(--figma-color-border, #e3e3e3); }
   .footer .actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
   .status { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  progress { width: 100%; height: 4px; margin-bottom: 6px; display: none; }
+  body.running { padding-bottom: 150px; }
+  .pbox { display: none; margin-bottom: 8px; }
+  body.running .pbox, .pbox.show { display: block; }
+  .pbox .top { display: flex; gap: 8px; align-items: baseline; }
+  .pbox .phase { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pbox .pct { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .pbox .detail, .pbox .timing { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .bar { position: relative; height: 6px; border-radius: 3px; background: var(--figma-color-bg-secondary, #eee); overflow: hidden; margin: 5px 0; }
+  .bar > i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--figma-color-bg-brand, #0d99ff); border-radius: 3px; transition: width .15s linear; }
+  .bar.indeterminate > i { width: 30% !important; animation: slide 1.1s ease-in-out infinite; }
+  @keyframes slide { from { left: -30%; } to { left: 100%; } }
+  .stall { color: var(--figma-color-text-warning, #b86200); }
+  #log { margin: 4px 0 0; max-height: 160px; overflow: auto; font: 10px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
   .warn { background: var(--figma-color-bg-warning-tertiary, #fff6d6); border-radius: 6px; padding: 6px 8px; margin: 8px 0; max-height: 140px; overflow: auto; white-space: pre-wrap; font-size: 10px; }
   .err { background: var(--figma-color-bg-danger-tertiary, #ffe5e5); border-radius: 6px; padding: 6px 8px; margin: 8px 0; white-space: pre-wrap; font-size: 10px; }
   details summary { cursor: pointer; color: var(--figma-color-text-secondary, #666); }
@@ -63,24 +75,18 @@
     <label><input type="checkbox" data-sec="paintStyles" checked /> Colour styles <span class="tag" id="cntPaint"></span></label>
   </div>
 
-  <h2>Accessibility scores</h2>
-  <div class="grid2">
-    <label><input type="checkbox" id="vsWhite" checked /> Contrast on white</label>
-    <label><input type="checkbox" id="vsBlack" checked /> Contrast on black</label>
-    <label><input type="checkbox" id="showApca" checked /> Also show APCA Lc</label>
-  </div>
-  <div class="row">
-    <span class="fixed muted">Contrast on variable</span>
-    <select id="vsVariable"><option value="">— none —</option></select>
-  </div>
-  <div class="hint">The chosen colour variable is resolved per mode, so a brand's own page background is used for that brand's column.</div>
-
-  <div id="matrixOpts" style="display:none">
-    <h2>Contrast matrix</h2>
-    <div class="row"><span class="fixed muted" style="width:92px">Foreground regex</span><input type="text" id="fgPattern" /></div>
-    <div class="row"><span class="fixed muted" style="width:92px">Background regex</span><input type="text" id="bgPattern" /></div>
-    <div class="row"><span class="fixed muted" style="width:92px">Max per axis</span><input type="number" id="matrixMax" min="2" max="60" value="30" /></div>
-  </div>
+  <h2>Accessibility</h2>
+  <div class="hint" style="margin-left:0">Tick "Check accessibility" on semantic collections (it is off by default for global and primitive tokens). Text and icon colours are then checked against the backgrounds they are meant for, in each brand mode: <i>text/on-brand</i> on <i>bg/brand</i>, <i>text/inverse</i> on <i>bg/inverse</i>, plain text on the other backgrounds. Text needs 4.5:1, icons 3:1.</div>
+  <label style="margin-top:6px"><input type="checkbox" id="showApca" checked /> Also show APCA Lc next to each pair</label>
+  <details style="margin-top:6px">
+    <summary>How colours are recognised (advanced)</summary>
+    <div class="hint" style="margin-left:0">Each regex is tested against the single words of a token name; the first path segment with a match decides. Example: <i>color/text/on-primary</i> is text, <i>surface/raised</i> is a background.</div>
+    <div class="row"><span class="fixed muted" style="width:76px">Text words</span><input type="text" id="roleText" /></div>
+    <div class="row"><span class="fixed muted" style="width:76px">Icon words</span><input type="text" id="roleIcon" /></div>
+    <div class="row"><span class="fixed muted" style="width:76px">Background</span><input type="text" id="roleBg" /></div>
+    <div class="row"><span class="fixed muted" style="width:76px">Matrix max</span><input type="number" id="matrixMax" min="2" max="60" value="30" title="Maximum rows and columns in the contrast matrix" /></div>
+    <button class="small" id="resetRoles">Reset to defaults</button>
+  </details>
 
   <h2>Brands</h2>
   <div class="hint" style="margin-left:0">Modes and collections whose names contain a matcher get the brand badge. Short matchers (≤ 3 chars) must match a whole word.</div>
@@ -94,12 +100,19 @@
 
   <div id="warnings"></div>
   <div id="error"></div>
+  <details id="logBox" style="display:none;margin-top:10px"><summary>Activity log</summary><pre id="log"></pre></details>
 
   <div class="footer">
-    <progress id="progress" max="100" value="0"></progress>
+    <div class="pbox" id="pbox">
+      <div class="top"><div class="phase" id="phase">Starting…</div><div class="pct" id="pct"></div></div>
+      <div class="bar indeterminate" id="bar"><i></i></div>
+      <div class="detail muted" id="detail">&nbsp;</div>
+      <div class="timing muted" id="timing">&nbsp;</div>
+    </div>
     <div class="actions">
       <div class="status muted" id="status"></div>
       <button id="cancel">Close</button>
+      <button id="stop" style="display:none">Stop</button>
       <button class="primary" id="generate" disabled>Print to canvas</button>
     </div>
   </div>
@@ -108,19 +121,19 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   const send = (msg) => parent.postMessage({ pluginMessage: msg }, '*');
-  const DEFAULT_FG = '(^|[\\/\\-_. ])(text|fg|foreground|on[\\-_]?[a-z]*|content|label|icon|ink)([\\/\\-_. ]|$)';
-  const DEFAULT_BG = '(^|[\\/\\-_. ])(bg|background|surface|fill|canvas|container|page|base)([\\/\\-_. ]|$)';
+  let defaultRoles = { text: '', icon: '', bg: '' };
   const DEFAULT_BRANDS = [
     { name: 'Commerzbank', match: ['commerzbank', 'coba', 'cb'], badgeBg: '#FFCC33', badgeFg: '#002E3C' },
     { name: 'comdirect', match: ['comdirect', 'codi', 'cd'], badgeBg: '#1B2A4A', badgeFg: '#FFF100' },
   ];
 
   let collections = [];
+  let librariesState = 'loading'; // loading | done | error
   let brands = DEFAULT_BRANDS.map((b) => ({ ...b, match: [...b.match] }));
   let saved = null;
 
-  $('fgPattern').value = DEFAULT_FG;
-  $('bgPattern').value = DEFAULT_BG;
+  function setRoles(r) { $('roleText').value = r.text || defaultRoles.text; $('roleIcon').value = r.icon || defaultRoles.icon; $('roleBg').value = r.bg || defaultRoles.bg; }
+  $('resetRoles').onclick = () => setRoles(defaultRoles);
 
   function brandFor(name) {
     const lower = (name || '').toLowerCase();
@@ -166,7 +179,11 @@
     $('collections').innerHTML = collections.map((c) => {
       const prev = prevSel.find((p) => p.id === c.id);
       const checked = prev ? true : (saved && saved.collections) ? saved.collections.some((s) => s.id === c.id) : !c.isLibrary;
-      const modes = c.modes.map((m) => {
+      const savedChoice = saved && saved.collections ? saved.collections.find((s) => s.id === c.id) : null;
+      const a11y = prev ? prev.a11y : savedChoice && typeof savedChoice.a11y === 'boolean' ? savedChoice.a11y : c.a11yDefault;
+      const rc = c.roleCounts || { text: 0, icon: 0, bg: 0 };
+      const roleInfo = c.colorCount ? `${rc.text} text · ${rc.icon} icon · ${rc.bg} background colours recognised` : 'no colours';
+      const modes = c.modesUnknown ? '<span class="muted">All modes · imported from the library when you print (slower, needs network)</span>' : c.modes.map((m) => {
         const mChecked = prev ? prev.modeIds.includes(m.modeId) : (saved && saved.collections) ? (saved.collections.find((s) => s.id === c.id) || { modeIds: c.modes.map((x) => x.modeId) }).modeIds.includes(m.modeId) : true;
         return `<label><input type="checkbox" data-mode="${esc(m.modeId)}" data-col="${esc(c.id)}" ${mChecked ? 'checked' : ''}/> ${esc(m.name)} ${badge(brandFor(m.name))}</label>`;
       }).join('');
@@ -175,37 +192,29 @@
           ${c.isLibrary ? `<span class="tag">library · ${esc(c.libraryName || '')}</span>` : ''}
           <span class="muted">· ${c.variableCount} vars${c.isLibrary ? '' : ` · ${c.colorCount} colours`}</span></label>
         <div class="modes">${modes}</div>
+        <label class="a11y" style="margin:4px 0 0 22px"><input type="checkbox" data-a11y="${esc(c.id)}" ${a11y ? 'checked' : ''} ${c.colorCount ? '' : 'disabled'}/> Check accessibility <span class="muted">· ${roleInfo}${c.a11yDefault ? '' : ' · looks global / primitive'}</span></label>
       </div>`;
-    }).join('');
-    renderVsVariable();
+    }).join('') + (librariesState === 'loading' ? '<div class="muted" style="margin-top:4px">Looking for library collections…</div>' : librariesState === 'error' ? '<div class="muted" style="margin-top:4px">Library collections could not be listed.</div>' : '');
   }
   function selectedCollections() {
-    return Array.from(document.querySelectorAll('input[data-collection]:checked')).map((el) => ({
-      id: el.dataset.collection,
-      modeIds: Array.from(document.querySelectorAll(`input[data-mode][data-col="${CSS.escape(el.dataset.collection)}"]:checked`)).map((m) => m.dataset.mode),
-    }));
+    return Array.from(document.querySelectorAll('input[data-collection]:checked')).map((el) => {
+      const id = el.dataset.collection;
+      const a = document.querySelector(`input[data-a11y="${CSS.escape(id)}"]`);
+      return {
+        id,
+        modeIds: Array.from(document.querySelectorAll(`input[data-mode][data-col="${CSS.escape(id)}"]:checked`)).map((m) => m.dataset.mode),
+        a11y: !!(a && a.checked && !a.disabled),
+      };
+    }).filter((c) => c.id.startsWith('lib:') || c.modeIds.length);
   }
-  function renderVsVariable() {
-    const sel = $('vsVariable');
-    const current = sel.value || (saved && saved.contrast && saved.contrast.vsVariableId) || '';
-    const chosen = new Set(selectedCollections().map((c) => c.id));
-    const opts = ['<option value="">— none —</option>'];
-    for (const c of collections) {
-      if (!chosen.has(c.id) || !c.colorVariables.length) continue;
-      opts.push(`<optgroup label="${esc(c.name)}">` + c.colorVariables.map((v) => `<option value="${esc(v.id)}" ${v.id === current ? 'selected' : ''}>${esc(v.name)}</option>`).join('') + '</optgroup>');
-    }
-    sel.innerHTML = opts.join('');
-  }
-  $('collections').addEventListener('change', renderVsVariable);
-  document.querySelector('[data-sec="contrastMatrix"]').addEventListener('change', (e) => { $('matrixOpts').style.display = e.target.checked ? '' : 'none'; });
 
   function applySaved(s) {
     if (!s) return;
     if (s.title) $('title').value = s.title;
     if (s.sections) for (const [k, v] of Object.entries(s.sections)) { const el = document.querySelector(`[data-sec="${k}"]`); if (el) el.checked = !!v; }
-    $('matrixOpts').style.display = document.querySelector('[data-sec="contrastMatrix"]').checked ? '' : 'none';
-    if (s.contrast) { $('vsWhite').checked = !!s.contrast.vsWhite; $('vsBlack').checked = !!s.contrast.vsBlack; $('showApca').checked = !!s.contrast.showApca; }
-    if (s.matrix) { if (s.matrix.fgPattern) $('fgPattern').value = s.matrix.fgPattern; if (s.matrix.bgPattern) $('bgPattern').value = s.matrix.bgPattern; if (s.matrix.max) $('matrixMax').value = s.matrix.max; }
+    if (s.contrast && typeof s.contrast.showApca === 'boolean') $('showApca').checked = s.contrast.showApca;
+    if (s.matrix && s.matrix.max) $('matrixMax').value = s.matrix.max;
+    if (s.roles) setRoles(s.roles);
     if (Array.isArray(s.brands) && s.brands.length) brands = s.brands.map((b) => ({ ...b, match: [...(b.match || [])] }));
     if (typeof s.bindSwatches === 'boolean') $('bindSwatches').checked = s.bindSwatches;
     if (typeof s.replacePrevious === 'boolean') $('replacePrevious').checked = s.replacePrevious;
@@ -219,8 +228,9 @@
       title: $('title').value.trim() || 'Design tokens',
       collections: selectedCollections(),
       sections,
-      contrast: { vsWhite: $('vsWhite').checked, vsBlack: $('vsBlack').checked, vsVariableId: $('vsVariable').value || null, showApca: $('showApca').checked },
-      matrix: { fgPattern: $('fgPattern').value, bgPattern: $('bgPattern').value, max: +$('matrixMax').value || 30 },
+      contrast: { showApca: $('showApca').checked },
+      roles: { text: $('roleText').value.trim() || defaultRoles.text, icon: $('roleIcon').value.trim() || defaultRoles.icon, bg: $('roleBg').value.trim() || defaultRoles.bg },
+      matrix: { max: +$('matrixMax').value || 30 },
       brands,
       bindSwatches: $('bindSwatches').checked,
       replacePrevious: $('replacePrevious').checked,
@@ -228,10 +238,71 @@
     };
   }
 
+  // ---- run state --------------------------------------------------------------------------
+  let run = null; // { started, lastUpdate, lastPhase, nodes, pct, timer }
+  const fmt = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  function log(line) {
+    const t = run ? ((Date.now() - run.started) / 1000).toFixed(1).padStart(6) + 's  ' : '';
+    $('log').textContent += t + line + '\n';
+    $('log').scrollTop = $('log').scrollHeight;
+  }
+  function setBar(pct) {
+    const bar = $('bar');
+    if (pct === null || pct === undefined) { bar.classList.add('indeterminate'); $('pct').textContent = ''; }
+    else { bar.classList.remove('indeterminate'); bar.firstElementChild.style.width = pct.toFixed(1) + '%'; $('pct').textContent = Math.floor(pct) + '%'; }
+  }
+  function updateTiming() {
+    if (!run) return;
+    const now = Date.now();
+    const elapsed = now - run.started;
+    const quiet = now - run.lastUpdate;
+    let eta = '';
+    if (run.pct > 3 && run.pct < 100 && run.renderStarted) {
+      const spent = now - run.renderStarted;
+      const left = spent * (100 - run.pct) / run.pct;
+      eta = ` · about ${fmt(left)} left`;
+    }
+    const stalled = quiet > 8000;
+    $('timing').innerHTML = `Elapsed ${fmt(elapsed)}${eta} · ${run.nodes.toLocaleString()} layers` +
+      (stalled ? ` · <span class="stall">no update for ${Math.round(quiet / 1000)} s, Figma is busy with a large step</span>` : '');
+  }
+  function startRun() {
+    run = { started: Date.now(), lastUpdate: Date.now(), lastPhase: '', nodes: 0, pct: 0, renderStarted: 0, timer: setInterval(updateTiming, 500) };
+    document.body.classList.add('running');
+    $('generate').disabled = true; $('generate').style.display = 'none';
+    $('stop').style.display = ''; $('stop').disabled = false; $('stop').textContent = 'Stop';
+    $('warnings').innerHTML = ''; $('error').innerHTML = '';
+    $('log').textContent = ''; $('logBox').style.display = '';
+    $('phase').textContent = 'Starting…'; $('detail').innerHTML = '&nbsp;'; setBar(null);
+    $('status').textContent = '';
+    log('Started');
+    updateTiming();
+  }
+  function endRun(finalPhase, keepBox) {
+    if (!run) return;
+    clearInterval(run.timer);
+    updateTiming();
+    log(finalPhase);
+    run = null;
+    document.body.classList.remove('running');
+    $('pbox').classList.toggle('show', !!keepBox);
+    $('stop').style.display = 'none';
+    $('generate').style.display = ''; $('generate').disabled = false;
+  }
+
   $('generate').onclick = () => {
-    $('generate').disabled = true; $('warnings').innerHTML = ''; $('error').innerHTML = '';
-    $('progress').style.display = 'block'; $('progress').value = 0; $('status').textContent = 'Starting…';
-    send({ type: 'generate', config: config() });
+    const cfg = config();
+    if (!cfg.collections.length && !cfg.sections.textStyles && !cfg.sections.effectStyles && !cfg.sections.paintStyles) {
+      $('status').textContent = 'Select at least one collection or style section.';
+      return;
+    }
+    startRun();
+    send({ type: 'generate', config: cfg });
+  };
+  $('stop').onclick = () => {
+    $('stop').disabled = true; $('stop').textContent = 'Stopping…';
+    log('Stop requested');
+    send({ type: 'stop' });
   };
   $('cancel').onclick = () => send({ type: 'cancel' });
 
@@ -239,19 +310,47 @@
     const msg = e.data.pluginMessage; if (!msg) return;
     if (msg.type === 'ready') {
       collections = msg.collections; saved = msg.savedConfig;
+      defaultRoles = msg.defaultRoles; setRoles(defaultRoles);
       $('fileName').textContent = `${msg.fileName} · ${collections.length} collection${collections.length === 1 ? '' : 's'} · ${msg.styles.text} text / ${msg.styles.effect} effect / ${msg.styles.paint} colour styles`;
       $('cntText').textContent = msg.styles.text; $('cntEffect').textContent = msg.styles.effect; $('cntPaint').textContent = msg.styles.paint;
       $('title').value = `Design tokens · ${msg.fileName}`;
       applySaved(saved);
       renderBrands(); renderCollections();
       $('generate').disabled = false; $('status').textContent = 'Ready';
+    } else if (msg.type === 'libraries') {
+      librariesState = msg.error ? 'error' : 'done';
+      collections = collections.filter((c) => !c.isLibrary).concat(msg.collections);
+      renderCollections();
     } else if (msg.type === 'progress') {
-      $('status').textContent = msg.message; if (typeof msg.pct === 'number') $('progress').value = msg.pct;
+      if (!run) return;
+      run.lastUpdate = Date.now(); run.nodes = msg.nodes;
+      if (msg.phase !== run.lastPhase) {
+        run.lastPhase = msg.phase;
+        log(msg.phase + (msg.detail ? ` (${msg.detail})` : ''));
+      }
+      if (msg.pct !== null && !run.renderStarted && msg.total > 0 && !/^Importing/.test(msg.phase)) run.renderStarted = Date.now();
+      run.pct = msg.pct === null ? 0 : msg.pct;
+      $('phase').textContent = msg.phase;
+      $('detail').textContent = msg.detail || '\u00a0';
+      setBar(msg.pct);
+      updateTiming();
     } else if (msg.type === 'done') {
-      $('progress').value = 100; $('status').textContent = `Done · ${msg.nodeCount} layers`; $('generate').disabled = false;
+      if (run) run.nodes = msg.nodeCount;
+      setBar(100);
+      $('phase').textContent = 'Done';
+      const a11yText = msg.checks ? ` · ${msg.failures} of ${msg.checks} contrast pairs fail` : '';
+      $('detail').textContent = `${msg.frameCount} frames · ${msg.nodeCount.toLocaleString()} layers in ${msg.seconds} s${a11yText}`;
+      endRun(`Done · ${msg.frameCount} frames · ${msg.nodeCount} layers in ${msg.seconds} s${a11yText}`, true);
+      $('status').textContent = '';
       if (msg.warnings.length) $('warnings').innerHTML = `<div class="warn"><b>${msg.warnings.length} note${msg.warnings.length === 1 ? '' : 's'}</b>\n${msg.warnings.map(esc).join('\n')}</div>`;
+    } else if (msg.type === 'cancelled') {
+      $('phase').textContent = 'Stopped';
+      $('detail').textContent = 'Nothing was changed on the canvas.';
+      setBar(0);
+      endRun(`Stopped after ${msg.seconds} s, partial sheet removed`, true);
     } else if (msg.type === 'error') {
-      $('status').textContent = 'Failed'; $('generate').disabled = false; $('progress').style.display = 'none';
+      $('phase').textContent = 'Failed';
+      endRun('Failed: ' + msg.message.split('\n')[0], true);
       $('error').innerHTML = `<div class="err">${esc(msg.message)}</div>`;
     }
   };

@@ -1,4 +1,5 @@
 import type { BrandSpec } from './classify';
+import type { RolePatterns } from './roles';
 
 /** Message payloads shared between the plugin main thread and the UI iframe. */
 
@@ -9,8 +10,8 @@ export interface ModeSummary {
 }
 
 export interface CollectionSummary {
+  /** Local: the collection id. Library: `lib:<library collection key>` (imported only when printed). */
   id: string;
-  /** For library collections this is the library collection key; `id` is filled after import. */
   key?: string;
   name: string;
   isLibrary: boolean;
@@ -18,8 +19,13 @@ export interface CollectionSummary {
   variableCount: number;
   colorCount: number;
   modes: ModeSummary[];
+  /** Library collections: modes are only known after import, so all modes are printed. */
+  modesUnknown?: boolean;
   brand: string | null;
-  colorVariables: { id: string; name: string }[];
+  /** how the colour tokens were recognised (library collections: from the variable list) */
+  roleCounts: { text: number; icon: number; bg: number };
+  /** suggested default for the accessibility check: on for semantic, off for global / primitive */
+  a11yDefault: boolean;
 }
 
 export interface StyleCounts {
@@ -39,20 +45,23 @@ export interface Sections {
   paintStyles: boolean;
 }
 
+export interface CollectionChoice {
+  id: string;
+  modeIds: string[];
+  /** check text and icon colours against their backgrounds (off for global / primitive tokens) */
+  a11y: boolean;
+}
+
 export interface Config {
   title: string;
-  collections: { id: string; modeIds: string[] }[];
+  collections: CollectionChoice[];
   sections: Sections;
   contrast: {
-    vsWhite: boolean;
-    vsBlack: boolean;
-    /** id of a COLOR variable to compare against, resolved per mode */
-    vsVariableId: string | null;
     showApca: boolean;
   };
+  /** how colour tokens are recognised as text, icon or background (regex per name word) */
+  roles: RolePatterns;
   matrix: {
-    fgPattern: string;
-    bgPattern: string;
     max: number; // max rows/cols per axis
   };
   brands: BrandSpec[];
@@ -65,10 +74,28 @@ export interface Config {
 export type UiToMain =
   | { type: 'init' }
   | { type: 'generate'; config: Config }
+  /** stop a running generation; the partial sheet is removed */
+  | { type: 'stop' }
+  /** close the plugin */
   | { type: 'cancel' };
 
+export interface ProgressPayload {
+  /** current step, e.g. "Brand · Colours · 120" */
+  phase: string;
+  /** what is being worked on inside the step, e.g. "37 / 120 · colour/text/muted" */
+  detail: string;
+  done: number;
+  total: number;
+  /** 0..100, or null while the amount of work is not known yet */
+  pct: number | null;
+  /** layers created so far */
+  nodes: number;
+}
+
 export type MainToUi =
-  | { type: 'ready'; fileName: string; collections: CollectionSummary[]; styles: StyleCounts; savedConfig: Partial<Config> | null }
-  | { type: 'progress'; message: string; pct?: number }
-  | { type: 'done'; nodeCount: number; warnings: string[] }
+  | { type: 'ready'; fileName: string; collections: CollectionSummary[]; styles: StyleCounts; savedConfig: Partial<Config> | null; defaultRoles: RolePatterns }
+  | { type: 'libraries'; collections: CollectionSummary[]; error?: string }
+  | ({ type: 'progress' } & ProgressPayload)
+  | { type: 'done'; nodeCount: number; frameCount: number; warnings: string[]; seconds: number; failures: number; checks: number }
+  | { type: 'cancelled'; seconds: number }
   | { type: 'error'; message: string };

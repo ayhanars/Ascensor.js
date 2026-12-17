@@ -1,96 +1,109 @@
 // Plugin main thread: gathers variables & styles, talks to the UI, and renders the sheet.
 import { DEFAULT_BRANDS, detectBrand, type BrandSpec } from './lib/classify';
-import type { CollectionSummary, Config, MainToUi, ModeSummary, UiToMain } from './lib/types';
-import { loadBaseFonts } from './figma/nodes';
-import { findPreviousOutputs, placeOnPage, renderSheet, type CollectionData, type ModeInfo } from './figma/render';
+import { colorRole, defaultA11y, DEFAULT_ROLE_PATTERNS, type RolePatterns } from './lib/roles';
+import type { CollectionSummary, Config, MainToUi, UiToMain } from './lib/types';
+import { created, loadBaseFonts } from './figma/nodes';
+import { CancelledError, Progress, withTimeout } from './figma/progress';
+import { findPreviousOutputs, placeRow, renderSheet, type CollectionData, type ModeInfo } from './figma/render';
 import { Resolver } from './figma/resolve';
 
 const STORAGE_KEY = 'figma-variables-printer.config.v1';
-
-interface LoadedCollection {
-  collection: VariableCollection;
-  variables: Variable[];
-  isLibrary: boolean;
-  libraryName?: string;
-  /** Library collection key (only for library collections) */
-  key?: string;
-}
+const LIB_PREFIX = 'lib:';
+const NET_TIMEOUT = 30000;
 
 const post = (msg: MainToUi) => figma.ui.postMessage(msg);
 
+/** The run in progress, if any; `stop` messages flag it as cancelled. */
+let active: Progress | null = null;
+/** library collection key → library (file) name, filled when libraries are listed */
+const libraryNames = new Map<string, string>();
+
 function modeInfos(collection: VariableCollection, brands: BrandSpec[], modeIds?: string[]): ModeInfo[] {
   return collection.modes
-    .filter((m) => !modeIds || modeIds.includes(m.modeId))
+    .filter((m) => !modeIds || !modeIds.length || modeIds.includes(m.modeId))
     .map((m) => ({ modeId: m.modeId, name: m.name, brand: detectBrand(m.name, brands) }));
 }
 
-async function loadLocalCollections(): Promise<LoadedCollection[]> {
-  const collections = await figma.variables.getLocalVariableCollectionsAsync();
-  const out: LoadedCollection[] = [];
-  for (const collection of collections) {
-    const variables: Variable[] = [];
-    for (const id of collection.variableIds) {
-      const v = await figma.variables.getVariableByIdAsync(id);
-      if (v) variables.push(v);
-    }
-    out.push({ collection, variables, isLibrary: false });
+interface LocalData {
+  collections: VariableCollection[];
+  byCollection: Map<string, Variable[]>;
+}
+
+/** Two bulk calls instead of one call per variable: much faster on large files. */
+async function loadLocal(): Promise<LocalData> {
+  const [collections, variables] = await Promise.all([
+    figma.variables.getLocalVariableCollectionsAsync(),
+    figma.variables.getLocalVariablesAsync(),
+  ]);
+  const byCollection = new Map<string, Variable[]>();
+  for (const v of variables) {
+    const list = byCollection.get(v.variableCollectionId);
+    if (list) list.push(v); else byCollection.set(v.variableCollectionId, [v]);
   }
-  return out;
+  // Keep the order the collection itself defines.
+  for (const c of collections) {
+    const order = new Map(c.variableIds.map((id, i) => [id, i]));
+    byCollection.get(c.id)?.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  }
+  return { collections, byCollection };
+}
+
+function roleSummary(collectionName: string, colorNames: string[], patterns: RolePatterns) {
+  const roleCounts = { text: 0, icon: 0, bg: 0 };
+  for (const n of colorNames) {
+    const r = colorRole(n, patterns);
+    if (r !== 'other') roleCounts[r]++;
+  }
+  return { roleCounts, a11yDefault: defaultA11y(collectionName, colorNames, patterns) };
+}
+
+function summariseLocal(local: LocalData, brands: BrandSpec[], patterns: RolePatterns): CollectionSummary[] {
+  return local.collections.map((c) => {
+    const vars = local.byCollection.get(c.id) ?? [];
+    const colorNames = vars.filter((v) => v.resolvedType === 'COLOR').map((v) => v.name);
+    return {
+      id: c.id,
+      name: c.name,
+      isLibrary: false,
+      variableCount: vars.length,
+      colorCount: colorNames.length,
+      modes: c.modes.map((m) => ({ modeId: m.modeId, name: m.name, brand: detectBrand(m.name, brands)?.name ?? null })),
+      brand: detectBrand(c.name, brands)?.name ?? null,
+      ...roleSummary(c.name, colorNames, patterns),
+    };
+  });
 }
 
 /**
- * Library collections only expose variable keys; each must be imported to read its values.
- * `full` imports every variable; otherwise just one, to learn the collection's modes.
+ * Lists library collections WITHOUT importing anything: importing is slow, needs the network
+ * and adds variables to the file, so it only happens for collections the user chose to print.
  */
-async function loadLibraryCollections(full: boolean, onlyKeys?: Set<string>): Promise<LoadedCollection[]> {
-  const out: LoadedCollection[] = [];
-  let libs: LibraryVariableCollection[] = [];
-  try {
-    libs = await figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync();
-  } catch {
-    return out;
-  }
-  for (const lib of libs) {
-    if (onlyKeys && !onlyKeys.has(lib.key)) continue;
+async function listLibraries(brands: BrandSpec[], patterns: RolePatterns): Promise<CollectionSummary[]> {
+  const libs = await withTimeout(figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync(), NET_TIMEOUT, 'Listing libraries');
+  const results = await Promise.all(libs.map(async (lib): Promise<CollectionSummary | null> => {
+    libraryNames.set(lib.key, lib.libraryName);
     try {
-      const libVars = await figma.teamLibrary.getVariablesInLibraryCollectionAsync(lib.key);
-      if (!libVars.length) continue;
-      const toImport = full ? libVars : libVars.slice(0, 1);
-      const variables: Variable[] = [];
-      for (const lv of toImport) {
-        try {
-          variables.push(await figma.variables.importVariableByKeyAsync(lv.key));
-        } catch { /* skip variables that fail to import */ }
-      }
-      if (!variables.length) continue;
-      const collection = await figma.variables.getVariableCollectionByIdAsync(variables[0].variableCollectionId);
-      if (!collection) continue;
-      out.push({ collection, variables, isLibrary: true, libraryName: lib.libraryName, key: lib.key });
-      // Carry the real count when we only imported one variable.
-      if (!full) (out[out.length - 1] as LoadedCollection & { count: number }).count = libVars.length;
-    } catch { /* library not reachable: ignore */ }
-  }
-  return out;
-}
-
-function summarise(loaded: LoadedCollection[], brands: BrandSpec[]): CollectionSummary[] {
-  return loaded.map((l) => {
-    const count = (l as LoadedCollection & { count?: number }).count ?? l.variables.length;
-    const modes: ModeSummary[] = l.collection.modes.map((m) => ({ modeId: m.modeId, name: m.name, brand: detectBrand(m.name, brands)?.name ?? null }));
-    const colorVariables = l.variables.filter((v) => v.resolvedType === 'COLOR').map((v) => ({ id: v.id, name: v.name }));
-    return {
-      id: l.collection.id,
-      key: l.key,
-      name: l.collection.name,
-      isLibrary: l.isLibrary,
-      libraryName: l.libraryName,
-      variableCount: count,
-      colorCount: l.isLibrary ? colorVariables.length : colorVariables.length,
-      modes,
-      brand: detectBrand(l.collection.name, brands)?.name ?? null,
-      colorVariables,
-    };
-  });
+      const vars = await withTimeout(figma.teamLibrary.getVariablesInLibraryCollectionAsync(lib.key), NET_TIMEOUT, `Library "${lib.name}"`);
+      if (!vars.length) return null;
+      const colorNames = vars.filter((v) => v.resolvedType === 'COLOR').map((v) => v.name);
+      return {
+        id: LIB_PREFIX + lib.key,
+        key: lib.key,
+        name: lib.name,
+        isLibrary: true,
+        libraryName: lib.libraryName,
+        variableCount: vars.length,
+        colorCount: colorNames.length,
+        modes: [],
+        modesUnknown: true,
+        brand: detectBrand(lib.name, brands)?.name ?? null,
+        ...roleSummary(lib.name, colorNames, patterns),
+      };
+    } catch {
+      return null;
+    }
+  }));
+  return results.filter((r): r is CollectionSummary => !!r);
 }
 
 async function init(): Promise<void> {
@@ -99,9 +112,9 @@ async function init(): Promise<void> {
     saved = (await figma.clientStorage.getAsync(STORAGE_KEY)) ?? null;
   } catch { /* ignore */ }
   const brands = saved?.brands?.length ? saved.brands : DEFAULT_BRANDS;
-  const local = await loadLocalCollections();
-  const libs = await loadLibraryCollections(false);
-  const [textStyles, effectStyles, paintStyles] = await Promise.all([
+  const patterns = { ...DEFAULT_ROLE_PATTERNS, ...(saved?.roles ?? {}) };
+  const [local, textStyles, effectStyles, paintStyles] = await Promise.all([
+    loadLocal(),
     figma.getLocalTextStylesAsync(),
     figma.getLocalEffectStylesAsync(),
     figma.getLocalPaintStylesAsync(),
@@ -109,83 +122,133 @@ async function init(): Promise<void> {
   post({
     type: 'ready',
     fileName: figma.root.name,
-    collections: summarise([...local, ...libs], brands),
+    collections: summariseLocal(local, brands, patterns),
     styles: { text: textStyles.length, effect: effectStyles.length, paint: paintStyles.length },
     savedConfig: saved,
+    defaultRoles: DEFAULT_ROLE_PATTERNS,
   });
+  // Libraries arrive separately so a slow network never blocks the panel.
+  try {
+    post({ type: 'libraries', collections: await listLibraries(brands, patterns) });
+  } catch (e) {
+    post({ type: 'libraries', collections: [], error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+/** Imports one library collection's variables, reporting each import. */
+async function importLibrary(key: string, progress: Progress, warnings: string[]): Promise<{ collection: VariableCollection; variables: Variable[] } | null> {
+  await progress.phaseStart('Importing library variables', 'Fetching variable list…');
+  const libVars = await withTimeout(figma.teamLibrary.getVariablesInLibraryCollectionAsync(key), NET_TIMEOUT, 'Library variable list');
+  progress.setTotal(libVars.length);
+  const variables: Variable[] = [];
+  for (const lv of libVars) {
+    try {
+      variables.push(await withTimeout(figma.variables.importVariableByKeyAsync(lv.key), NET_TIMEOUT, `Import ${lv.name}`));
+    } catch (e) {
+      warnings.push(`Library variable ${lv.name} could not be imported: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    await progress.step(1, `${variables.length} / ${libVars.length} · ${lv.name}`);
+  }
+  if (!variables.length) return null;
+  const collection = await figma.variables.getVariableCollectionByIdAsync(variables[0].variableCollectionId);
+  return collection ? { collection, variables } : null;
 }
 
 async function generate(config: Config): Promise<void> {
+  if (active) return; // a run is already going
+  const started = Date.now();
+  const seconds = () => Math.round((Date.now() - started) / 100) / 10;
   const warnings: string[] = [];
-  const progress = (message: string, pct?: number) => post({ type: 'progress', message, pct });
+  created.count = 0;
+  const progress = new Progress((s) => post({ type: 'progress', ...s }), () => created.count);
+  active = progress;
   try {
-    await figma.clientStorage.setAsync(STORAGE_KEY, config);
-  } catch { /* ignore */ }
+    try {
+      await figma.clientStorage.setAsync(STORAGE_KEY, config);
+    } catch { /* ignore */ }
 
-  progress('Loading fonts…', 0);
-  await loadBaseFonts(warnings);
+    await progress.phaseStart('Loading fonts', 'Inter, Roboto Mono');
+    await loadBaseFonts(warnings);
 
-  progress('Reading variables…', 2);
-  const brands = config.brands?.length ? config.brands : DEFAULT_BRANDS;
-  const wanted = new Map(config.collections.map((c) => [c.id, c.modeIds]));
-  const local = (await loadLocalCollections()).filter((l) => wanted.has(l.collection.id));
-  // Library collections were listed by key→id at init; re-import fully the ones selected.
-  const libAll = await loadLibraryCollections(false);
-  const libKeys = new Set(libAll.filter((l) => wanted.has(l.collection.id)).map((l) => l.key!));
-  const libs = libKeys.size ? await loadLibraryCollections(true, libKeys) : [];
+    await progress.phaseStart('Reading variables');
+    const brands = config.brands?.length ? config.brands : DEFAULT_BRANDS;
+    const local = await loadLocal();
+    const resolver = new Resolver();
+    for (const c of local.collections) resolver.prime(c, local.byCollection.get(c.id) ?? []);
 
-  const resolver = new Resolver();
-  const data: CollectionData[] = [];
-  for (const l of [...local, ...libs]) {
-    resolver.prime(l.collection, l.variables);
-    const modeIds = wanted.get(l.collection.id);
-    const modes = modeInfos(l.collection, brands, modeIds && modeIds.length ? modeIds : undefined);
-    if (!modes.length) continue;
-    data.push({ collection: l.collection, variables: l.variables, modes, brand: detectBrand(l.collection.name, brands), isLibrary: l.isLibrary, libraryName: l.libraryName });
-  }
-  // Keep the order the user saw in the UI.
-  const orderIndex = new Map(config.collections.map((c, i) => [c.id, i]));
-  data.sort((a, b) => (orderIndex.get(a.collection.id) ?? 0) - (orderIndex.get(b.collection.id) ?? 0));
-
-  const [textStyles, effectStyles, paintStyles] = await Promise.all([
-    config.sections.textStyles ? figma.getLocalTextStylesAsync() : Promise.resolve([] as TextStyle[]),
-    config.sections.effectStyles ? figma.getLocalEffectStylesAsync() : Promise.resolve([] as EffectStyle[]),
-    config.sections.paintStyles ? figma.getLocalPaintStylesAsync() : Promise.resolve([] as PaintStyle[]),
-  ]);
-
-  const page = figma.currentPage;
-  let at: { x: number; y: number } | undefined;
-  if (config.replacePrevious) {
-    const prev = findPreviousOutputs(page);
-    if (prev.length) {
-      at = { x: prev[0].x, y: prev[0].y };
-      for (const p of prev) p.remove();
+    const data: CollectionData[] = [];
+    for (const sel of config.collections) {
+      if (sel.id.startsWith(LIB_PREFIX)) {
+        const key = sel.id.slice(LIB_PREFIX.length);
+        const lib = await importLibrary(key, progress, warnings);
+        if (!lib) { warnings.push(`Library collection ${sel.id} could not be imported.`); continue; }
+        resolver.prime(lib.collection, lib.variables);
+        data.push({ collection: lib.collection, variables: lib.variables, modes: modeInfos(lib.collection, brands), brand: detectBrand(lib.collection.name, brands), isLibrary: true, libraryName: libraryNames.get(key), a11y: !!sel.a11y });
+        continue;
+      }
+      const collection = local.collections.find((c) => c.id === sel.id);
+      if (!collection) { warnings.push(`Collection ${sel.id} no longer exists.`); continue; }
+      const modes = modeInfos(collection, brands, sel.modeIds);
+      if (!modes.length) continue;
+      data.push({ collection, variables: local.byCollection.get(collection.id) ?? [], modes, brand: detectBrand(collection.name, brands), isLibrary: false, a11y: !!sel.a11y });
     }
+
+    await progress.phaseStart('Reading styles');
+    const [textStyles, effectStyles, paintStyles] = await Promise.all([
+      config.sections.textStyles ? figma.getLocalTextStylesAsync() : Promise.resolve([] as TextStyle[]),
+      config.sections.effectStyles ? figma.getLocalEffectStylesAsync() : Promise.resolve([] as EffectStyle[]),
+      config.sections.paintStyles ? figma.getLocalPaintStylesAsync() : Promise.resolve([] as PaintStyle[]),
+    ]);
+
+    const page = figma.currentPage;
+    if (!config.roles) config = { ...config, roles: DEFAULT_ROLE_PATTERNS };
+    const result = await renderSheet({
+      config, fileName: figma.root.name, collections: data, textStyles, effectStyles, paintStyles, resolver, warnings, progress,
+    });
+
+    // Only now, with the new sheet complete, take the old one away.
+    progress.setTotal(0);
+    await progress.phaseStart('Placing on canvas');
+    let at: { x: number; y: number } | undefined;
+    if (config.replacePrevious) {
+      const fresh = new Set<SceneNode>(result.frames);
+      const prev = findPreviousOutputs(page).filter((n) => !fresh.has(n));
+      if (prev.length) {
+        at = { x: Math.min(...prev.map((n) => n.x)), y: Math.min(...prev.map((n) => n.y)) };
+        for (const p of prev) p.remove();
+      }
+    }
+    placeRow(page, result.frames, at);
+    figma.currentPage.selection = result.frames;
+    if (result.frames.length) figma.viewport.scrollAndZoomIntoView(result.frames);
+
+    post({ type: 'done', nodeCount: created.count, frameCount: result.frames.length, warnings: dedupe(warnings), seconds: seconds(), checks: result.checks, failures: result.failures });
+    const a11y = result.checks ? ` · ${result.failures} of ${result.checks} contrast pairs fail` : '';
+    figma.notify(`Printed ${result.frames.length} frames · ${created.count} layers in ${seconds()} s${a11y}`, { timeout: 5000 });
+  } catch (e) {
+    if (e instanceof CancelledError) {
+      post({ type: 'cancelled', seconds: seconds() });
+      figma.notify('Printing stopped. Nothing was changed on the canvas.');
+    } else {
+      throw e;
+    }
+  } finally {
+    active = null;
   }
-
-  const root = await renderSheet({
-    config, fileName: figma.root.name, collections: data, textStyles, effectStyles, paintStyles, resolver, warnings, progress,
-  });
-  placeOnPage(page, root, at);
-  figma.currentPage.selection = [root];
-  figma.viewport.scrollAndZoomIntoView([root]);
-
-  const nodeCount = 1 + root.findAll().length;
-  post({ type: 'done', nodeCount, warnings: dedupe(warnings) });
-  figma.notify(`Printed ${data.length} collection${data.length === 1 ? '' : 's'} · ${nodeCount} layers`, { timeout: 4000 });
 }
 
 function dedupe(list: string[]): string[] {
   return Array.from(new Set(list)).slice(0, 200);
 }
 
-figma.showUI(__html__, { width: 440, height: 720, themeColors: true });
+figma.showUI(__html__, { width: 440, height: 760, themeColors: true });
 
 figma.ui.onmessage = async (msg: UiToMain) => {
   try {
     if (msg.type === 'init') await init();
     else if (msg.type === 'generate') await generate(msg.config);
-    else if (msg.type === 'cancel') figma.closePlugin();
+    else if (msg.type === 'stop') { if (active) active.cancelled = true; }
+    else if (msg.type === 'cancel') { if (active) active.cancelled = true; figma.closePlugin(); }
   } catch (e) {
     const message = e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e);
     post({ type: 'error', message });
