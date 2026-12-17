@@ -234,7 +234,13 @@ async function generate(config: Config): Promise<void> {
       post({ type: 'cancelled', seconds: seconds() });
       figma.notify('Printing stopped. Nothing was changed on the canvas.');
     } else {
-      throw e;
+      // say where it broke: the step name is what makes a report actionable
+      const where = progress.currentPhase;
+      console.error(`[Variables Printer] failed during "${where}":`, e);
+      const err = e instanceof Error ? e : new Error(String(e));
+      const wrapped = new Error(`Failed during "${where}": ${err.message}`);
+      wrapped.stack = err.stack;
+      throw wrapped;
     }
   } finally {
     active = null;
@@ -272,7 +278,8 @@ figma.ui.onmessage = async (msg: UiToMain) => {
     else if (msg.type === 'preview-pairs') await previewPairs(msg.id, msg.roles);
     else if (msg.type === 'cancel') { if (active) active.cancelled = true; figma.closePlugin(); }
   } catch (e) {
-    const message = e instanceof Error ? `${e.message}\n${e.stack ?? ''}` : String(e);
+    console.error('[Variables Printer]', e);
+    const message = e instanceof Error ? `${e.message}\n\n${e.stack ?? ''}` : String(e);
     post({ type: 'error', message });
     figma.notify('Variables printer failed, see the plugin window for details.', { error: true });
   }

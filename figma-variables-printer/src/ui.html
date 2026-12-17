@@ -45,6 +45,7 @@
   .bar > i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--figma-color-bg-brand, #0d99ff); border-radius: 3px; transition: width .15s linear; }
   .bar.indeterminate > i { width: 30% !important; animation: slide 1.1s ease-in-out infinite; }
   @keyframes slide { from { left: -30%; } to { left: 100%; } }
+  .pbox .detail.bad { color: var(--figma-color-text-danger, #d22); white-space: normal; max-height: 64px; overflow: auto; font-family: ui-monospace, Menlo, monospace; font-size: 10px; }
   .stall { color: var(--figma-color-text-warning, #b86200); }
   .preview { margin: 6px 0 0 22px; font-size: 10px; }
   .preview ul { margin: 4px 0 0; padding: 0 0 0 14px; max-height: 220px; overflow: auto; }
@@ -118,6 +119,7 @@
       <div class="bar indeterminate" id="bar"><i></i></div>
       <div class="detail muted" id="detail">&nbsp;</div>
       <div class="timing muted" id="timing">&nbsp;</div>
+      <button class="small" id="copyError" style="display:none;margin-top:4px">Copy error details</button>
     </div>
     <div class="actions">
       <div class="status muted" id="status"></div>
@@ -318,7 +320,7 @@
     $('stop').style.display = ''; $('stop').disabled = false; $('stop').textContent = 'Stop';
     $('warnings').innerHTML = ''; $('error').innerHTML = '';
     $('log').textContent = ''; $('logBox').style.display = '';
-    $('phase').textContent = 'Starting…'; $('detail').innerHTML = '&nbsp;'; setBar(null);
+    $('phase').textContent = 'Starting…'; $('detail').innerHTML = '&nbsp;'; $('detail').classList.remove('bad'); $('copyError').style.display = 'none'; setBar(null);
     $('status').textContent = '';
     log('Started');
     updateTiming();
@@ -343,6 +345,16 @@
     }
     startRun();
     send({ type: 'generate', config: cfg });
+  };
+  let lastError = '';
+  $('copyError').onclick = () => {
+    const ta = document.createElement('textarea');
+    ta.value = lastError; document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    $('copyError').textContent = ok ? 'Copied' : 'Copy failed, select the text above';
+    setTimeout(() => { $('copyError').textContent = 'Copy error details'; }, 2000);
   };
   $('stop').onclick = () => {
     $('stop').disabled = true; $('stop').textContent = 'Stopping…';
@@ -389,7 +401,17 @@
       $('detail').textContent = `${msg.frameCount} frames · ${msg.nodeCount.toLocaleString()} layers in ${msg.seconds} s${a11yText}`;
       endRun(`Done · ${msg.frameCount} frames · ${msg.nodeCount} layers in ${msg.seconds} s${a11yText}`, true);
       $('status').textContent = '';
-      if (msg.warnings.length) $('warnings').innerHTML = `<div class="warn"><b>${msg.warnings.length} note${msg.warnings.length === 1 ? '' : 's'}</b>\n${msg.warnings.map(esc).join('\n')}</div>`;
+      if (msg.warnings.length) {
+        $('warnings').innerHTML = `<div class="warn"><b>${msg.warnings.length} note${msg.warnings.length === 1 ? '' : 's'}</b>\n${msg.warnings.map(esc).join('\n')}</div>`;
+        const failed = msg.warnings.filter((w) => / could not be printed: /.test(w));
+        if (failed.length) {
+          $('detail').textContent = `${failed.length} section${failed.length === 1 ? '' : 's'} failed: ${failed[0]}`;
+          $('detail').classList.add('bad');
+          lastError = msg.warnings.join('\n') + '\n\n--- activity log ---\n' + $('log').textContent;
+          $('copyError').style.display = '';
+        }
+        $('warnings').scrollIntoView({ block: 'nearest' });
+      }
     } else if (msg.type === 'cancelled') {
       $('phase').textContent = 'Stopped';
       $('detail').textContent = 'Nothing was changed on the canvas.';
@@ -397,8 +419,13 @@
       endRun(`Stopped after ${msg.seconds} s, partial sheet removed`, true);
     } else if (msg.type === 'error') {
       $('phase').textContent = 'Failed';
+      $('detail').textContent = msg.message.split('\n')[0];
+      $('detail').classList.add('bad');
       endRun('Failed: ' + msg.message.split('\n')[0], true);
+      lastError = msg.message + '\n\n--- activity log ---\n' + $('log').textContent;
+      $('copyError').style.display = '';
       $('error').innerHTML = `<div class="err">${esc(msg.message)}</div>`;
+      $('error').scrollIntoView({ block: 'nearest' });
     }
   };
   send({ type: 'init' });

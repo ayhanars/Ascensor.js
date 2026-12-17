@@ -13,7 +13,7 @@ import {
   ACCENT, add, BORDER, FAINT, frame, INK, LEVEL_COLORS, MUTED, PAGE_BG, pill, solid, SURFACE, SURFACE_2,
   swatch, text,
 } from './nodes';
-import { withTimeout, type Progress } from './progress';
+import { CancelledError, withTimeout, type Progress } from './progress';
 
 export const PLUGIN_DATA_KEY = 'figma-variables-printer';
 
@@ -108,28 +108,48 @@ const ROLE_ORDER: ColorRole[] = ['text', 'icon', 'bg', 'border', 'other'];
 // ---------------------------------------------------------------------------
 export async function renderSheet(input: RenderInput): Promise<RenderResult> {
   const { config, collections, warnings, progress } = input;
-  const textPlan = config.sections.textStyles && input.textStyles.length ? await planTextStyles(input) : null;
-  progress.setTotal(planUnits(input, textPlan));
+  topFrames = [];
   const frames: FrameNode[] = [];
   const total = newStats();
+
+  /** Runs one section; a failure becomes a red frame and a warning instead of ending the run. */
+  const section = async (label: string, fn: () => Promise<FrameNode | { frame: FrameNode; stats: Stats }>) => {
+    const before = topFrames.length;
+    try {
+      const r = await fn();
+      if ('stats' in r) { frames.push(r.frame); mergeStats(total, r.stats); } else frames.push(r);
+    } catch (e) {
+      if (e instanceof CancelledError) throw e;
+      for (const f of topFrames.splice(before)) f.remove();
+      const msg = errorText(e);
+      console.error(`[Variables Printer] ${label} failed:`, e);
+      warnings.push(`${label} could not be printed: ${msg}`);
+      frames.push(errorFrame(input, label, `${msg}${e instanceof Error && e.stack ? `\n\n${e.stack.split('\n').slice(0, 6).join('\n')}` : ''}`));
+    }
+  };
+
   try {
-    await progress.phaseStart('Overview');
-    frames.push(renderOverview(input));
-    for (const data of collections) {
-      const { frame: f, stats } = await renderCollection(data, input);
-      frames.push(f);
-      mergeStats(total, stats);
+    let textPlan: TextStylePlan | null = null;
+    if (config.sections.textStyles && input.textStyles.length) {
+      try {
+        textPlan = await planTextStyles(input);
+      } catch (e) {
+        if (e instanceof CancelledError) throw e;
+        console.error('[Variables Printer] preparing text styles failed:', e);
+        warnings.push(`Preparing text styles failed (${errorText(e)}); they are shown in their default mode only.`);
+        textPlan = { collection: null, modes: [], unavailableFamilies: new Set() };
+      }
     }
-    if (textPlan) frames.push(await renderTextStyles(input, textPlan));
-    if (config.sections.effectStyles && input.effectStyles.length) frames.push(await renderEffectStyles(input));
-    if (config.sections.paintStyles && input.paintStyles.length) {
-      const { frame: f, stats } = await renderPaintStyles(input);
-      frames.push(f);
-      mergeStats(total, stats);
-    }
+    progress.setTotal(planUnits(input, textPlan));
+    await section('Overview', async () => { await progress.phaseStart('Overview'); return renderOverview(input); });
+    for (const data of collections) await section(`Collection "${data.collection.name}"`, () => renderCollection(data, input));
+    if (textPlan) { const plan = textPlan; await section('Text styles', () => renderTextStyles(input, plan)); }
+    if (config.sections.effectStyles && input.effectStyles.length) await section('Effect styles', () => renderEffectStyles(input));
+    if (config.sections.paintStyles && input.paintStyles.length) await section('Colour styles', () => renderPaintStyles(input));
   } catch (e) {
-    // Cancelled or failed: never leave half-built frames on the canvas.
-    for (const f of frames) f.remove();
+    // Cancelled: never leave half-built frames on the canvas.
+    for (const f of topFrames) f.remove();
+    topFrames = [];
     throw e;
   }
   if (!collections.length && !input.textStyles.length && !input.effectStyles.length && !input.paintStyles.length) {
@@ -165,9 +185,28 @@ function planUnits(input: RenderInput, textPlan: TextStylePlan | null): number {
   return total;
 }
 
+/** Every top-level frame created in the current run, so failed or cancelled work can be removed. */
+let topFrames: FrameNode[] = [];
+
 function topFrame(input: RenderInput, section: string): FrameNode {
   const f = frame(`${input.config.title || 'Tokens'} · ${section}`, { dir: 'VERTICAL', gap: 40, padding: 64, fill: PAGE_BG });
   f.setPluginData(PLUGIN_DATA_KEY, '1');
+  topFrames.push(f);
+  return f;
+}
+
+export function errorText(e: unknown): string {
+  if (e instanceof Error) return e.message || e.name;
+  if (typeof e === 'string') return e;
+  try { return JSON.stringify(e); } catch { return String(e); }
+}
+
+/** A red frame standing in for a section that failed, so the rest of the run still lands. */
+function errorFrame(input: RenderInput, label: string, message: string): FrameNode {
+  const f = topFrame(input, `${label} (failed)`);
+  add(f, text(`${label} could not be printed`, { weight: 'Bold', size: 24, color: LEVEL_COLORS.FAIL }));
+  add(f, text(message, { size: 13, mono: true }), 640);
+  add(f, text('Everything else was printed. Send this message to whoever maintains the plugin.', { size: 12, color: MUTED }), 640);
   return f;
 }
 
@@ -782,9 +821,13 @@ export async function planTextStyles(input: RenderInput): Promise<TextStylePlan>
   // collection used by most bindings decides the columns
   const count = new Map<string, number>();
   for (const st of textStyles) {
-    for (const a of Object.values(textBindings(st))) {
-      const v = await resolver.getVariable(a!.id);
-      if (v) count.set(v.variableCollectionId, (count.get(v.variableCollectionId) ?? 0) + 1);
+    try {
+      for (const a of Object.values(textBindings(st))) {
+        const v = await resolver.getVariable(a!.id);
+        if (v) count.set(v.variableCollectionId, (count.get(v.variableCollectionId) ?? 0) + 1);
+      }
+    } catch (e) {
+      warnings.push(`Text style "${safeName(st)}": its variables could not be read (${errorText(e)}).`);
     }
   }
   let collection: VariableCollection | null = null;
@@ -806,12 +849,19 @@ export async function planTextStyles(input: RenderInput): Promise<TextStylePlan>
   const families = new Set<string>();
   const explicit: FontName[] = [];
   for (const st of textStyles) {
-    families.add(st.fontName.family);
-    explicit.push(st.fontName);
-    const fam = textBindings(st).fontFamily;
-    if (fam) for (const m of modes.length ? modes : [null]) {
-      const val = await valueInMode(resolver, fam, collection, m);
-      if (typeof val === 'string' && val.trim()) families.add(val.trim());
+    try {
+      const fn = st.fontName;
+      if (fn && typeof fn === 'object' && typeof fn.family === 'string') {
+        families.add(fn.family);
+        explicit.push(fn);
+      }
+      const fam = textBindings(st).fontFamily;
+      if (fam) for (const m of modes.length ? modes : [null]) {
+        const val = await valueInMode(resolver, fam, collection, m);
+        if (typeof val === 'string' && val.trim()) families.add(val.trim());
+      }
+    } catch (e) {
+      warnings.push(`Text style "${safeName(st)}": its font could not be worked out (${errorText(e)}).`);
     }
   }
   const unavailableFamilies = new Set<string>();
@@ -825,8 +875,9 @@ export async function planTextStyles(input: RenderInput): Promise<TextStylePlan>
   if (available) {
     const byFamily = new Map<string, FontName[]>();
     for (const f of available) {
+      if (!f || !f.fontName || typeof f.fontName.family !== 'string') continue;
       const list = byFamily.get(f.fontName.family) ?? [];
-      list.push(f.fontName);
+      list.push({ family: f.fontName.family, style: f.fontName.style });
       byFamily.set(f.fontName.family, list);
     }
     for (const fam of families) {
@@ -837,16 +888,24 @@ export async function planTextStyles(input: RenderInput): Promise<TextStylePlan>
   } else {
     toLoad.push(...explicit);
   }
+  // a few at a time: hundreds of parallel font loads can overwhelm the editor
   let loaded = 0;
-  await Promise.all(toLoad.map(async (f) => {
-    try {
-      await withTimeout(figma.loadFontAsync(f), 20000, `Font ${f.family} ${f.style}`);
-    } catch { /* reported per style below */ }
-    loaded++;
-  }));
+  for (let k = 0; k < toLoad.length; k += 8) {
+    await Promise.all(toLoad.slice(k, k + 8).map(async (f) => {
+      try {
+        await withTimeout(figma.loadFontAsync(f), 20000, `Font ${f.family} ${f.style}`);
+        loaded++;
+      } catch { /* reported per style below */ }
+    }));
+    await progress.maybeYield();
+  }
   await progress.phaseStart('Loading text style fonts', `${loaded} font styles loaded${unavailableFamilies.size ? ` · not available: ${[...unavailableFamilies].join(', ')}` : ''}`);
   for (const fam of unavailableFamilies) warnings.push(`Font family "${fam}" is not available to Figma on this computer, so styles using it cannot be previewed. Install it, or open the file where your organisation's fonts are shared.`);
   return { collection, modes, unavailableFamilies };
+}
+
+function safeName(st: BaseStyle): string {
+  try { return st.name; } catch { return st.id; }
 }
 
 async function renderTextStyles(input: RenderInput, plan: TextStylePlan): Promise<FrameNode> {
@@ -875,6 +934,7 @@ async function renderTextStyles(input: RenderInput, plan: TextStylePlan): Promis
   const hasGroups = sorted.some((st) => st.name.includes('/'));
   let i = 0;
   for (const style of sorted) {
+   try {
     const path = splitPath(style.name);
     if (hasGroups && path.top !== lastTop) {
       lastTop = path.top;
@@ -950,6 +1010,14 @@ async function renderTextStyles(input: RenderInput, plan: TextStylePlan): Promis
       const a11y = add(c, frame('a11y', { dir: 'HORIZONTAL', gap: 6, crossAlign: 'CENTER', wrap: true }), 'FILL');
       add(a11y, pill(req.large ? 'Large text · 3:1' : 'Body text · 4.5:1', req.large ? LEVEL_COLORS.AA18 : LEVEL_COLORS.APCA, WHITE));
     }
+   } catch (e) {
+    if (e instanceof CancelledError) throw e;
+    console.error(`[Variables Printer] text style ${safeName(style)} failed:`, e);
+    warnings.push(`Text style "${safeName(style)}" could not be printed: ${errorText(e)}`);
+    const row = tableRow(table);
+    const c = cell(row, SPEC_W + SAMPLE_W * columns.length, 'Failed');
+    add(c, text(`⚠ ${safeName(style)}: ${errorText(e)}`, { size: 11, color: LEVEL_COLORS.FAIL }), 'FILL');
+   }
     i++;
     await progress.step(W.text * columns.length, `${i} / ${sorted.length} · ${style.name}`);
   }

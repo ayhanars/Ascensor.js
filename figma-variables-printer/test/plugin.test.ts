@@ -246,6 +246,62 @@ test('stop during a run removes the partial frames and keeps the previous printo
   assert.ok(lastOfType('done'), 'a new run works after stopping');
 });
 
+test('a failing step or section is reported and the rest still prints', async () => {
+  const styles = (globalThis as any).__fakeStyles;
+  const h1 = styles.text.find((t: any) => t.id === 'S:h1');
+  const effect = styles.effect[0];
+  const origList = figma.listAvailableFontsAsync;
+  const savedH1 = Object.getOwnPropertyDescriptor(h1, 'boundVariables')!;
+  const savedFx = Object.getOwnPropertyDescriptor(effect, 'effects')!;
+  Object.defineProperty(h1, 'boundVariables', { get() { throw new Error('boom: bound variables unreadable'); }, configurable: true });
+  Object.defineProperty(effect, 'effects', { get() { throw new Error('boom: effects unreadable'); }, configurable: true });
+  figma.listAvailableFontsAsync = async () => { throw new Error('boom: no font list'); };
+  const errors: unknown[] = [];
+  const origErr = console.error;
+  console.error = (...a: unknown[]) => { errors.push(a); };
+  try {
+    state.posted.length = 0;
+    await onmessage({ type: 'generate', config: fullConfig() });
+  } finally {
+    Object.defineProperty(h1, 'boundVariables', savedH1);
+    Object.defineProperty(effect, 'effects', savedFx);
+    figma.listAvailableFontsAsync = origList;
+    console.error = origErr;
+  }
+  assert.equal(lastOfType('error'), undefined, lastOfType('error')?.message);
+  const done = lastOfType('done');
+  assert.ok(done, 'run completes');
+  const w = done.warnings.join('\n');
+  assert.ok(w.includes('Could not list fonts (boom: no font list)'), w);
+  assert.ok(w.includes('Text style "Heading/H1": its variables could not be read (boom: bound variables unreadable)'), w);
+  assert.ok(w.includes('Effect styles could not be printed: boom: effects unreadable'), w);
+  const names = sheets().map((f) => f.name.split(' · ').pop());
+  assert.ok(names.includes('Effect styles (failed)'), names.join(', '));
+  assert.ok(names.includes('Text styles') && names.includes('Colour styles') && names.includes('Brand'), 'other sections still printed');
+  assert.ok(texts(sheet('Effect styles (failed)')).some((t) => t.startsWith('boom: effects unreadable')));
+  assert.ok(errors.length >= 1, 'failures are logged to the console');
+});
+
+test('an error outside the sections names the step it happened in', async () => {
+  const orig = figma.getLocalTextStylesAsync;
+  figma.getLocalTextStylesAsync = async () => { throw new Error('styles exploded'); };
+  const origErr = console.error;
+  console.error = () => {};
+  try {
+    state.posted.length = 0;
+    await onmessage({ type: 'generate', config: fullConfig() });
+  } finally {
+    figma.getLocalTextStylesAsync = orig;
+    console.error = origErr;
+  }
+  const err = lastOfType('error');
+  assert.ok(err, 'error reported');
+  assert.ok(err.message.startsWith('Failed during "Reading styles": styles exploded'), err.message);
+  state.posted.length = 0;
+  await onmessage({ type: 'generate', config: fullConfig() });
+  assert.ok(lastOfType('done'), 'a later run works');
+});
+
 test('a second generate while one is running is ignored', async () => {
   state.posted.length = 0;
   await Promise.all([onmessage({ type: 'generate', config: fullConfig() }), onmessage({ type: 'generate', config: fullConfig() })]);

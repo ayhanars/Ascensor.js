@@ -65,6 +65,10 @@ export class Progress {
     }
   }
 
+  get currentPhase(): string {
+    return this.phase;
+  }
+
   snapshot(): ProgressSnapshot {
     const pct = this.total > 0 ? Math.min(100, (this.done / this.total) * 100) : null;
     return { phase: this.phase, detail: this.detail, done: Math.min(this.done, this.total), total: this.total, pct, nodes: this.nodeCount() };
