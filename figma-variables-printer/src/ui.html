@@ -1,0 +1,262 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 12px 14px 80px; font: 11px/1.45 Inter, -apple-system, system-ui, sans-serif;
+    color: var(--figma-color-text, #111); background: var(--figma-color-bg, #fff);
+  }
+  h1 { font-size: 13px; margin: 0 0 4px; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--figma-color-text-secondary, #666); margin: 18px 0 6px; }
+  .muted { color: var(--figma-color-text-secondary, #666); }
+  label { display: flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; }
+  input[type=text], input[type=number], select {
+    width: 100%; padding: 5px 7px; border: 1px solid var(--figma-color-border, #ddd); border-radius: 4px;
+    background: var(--figma-color-bg, #fff); color: inherit; font: inherit;
+  }
+  input[type=color] { width: 26px; height: 22px; padding: 0; border: 1px solid var(--figma-color-border, #ddd); border-radius: 4px; background: none; }
+  .card { border: 1px solid var(--figma-color-border, #e3e3e3); border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+  .card .modes { margin: 4px 0 0 22px; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+  .badge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10px; font-weight: 600; line-height: 14px; }
+  .tag { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 10px; background: var(--figma-color-bg-secondary, #f0f0f0); color: var(--figma-color-text-secondary, #666); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 4px 0; }
+  .row > * { flex: 1; }
+  .row > .fixed { flex: 0 0 auto; }
+  .brand-row input[type=text] { min-width: 0; }
+  button { font: inherit; border-radius: 6px; border: 1px solid var(--figma-color-border, #ccc); background: var(--figma-color-bg, #fff); color: inherit; padding: 6px 12px; cursor: pointer; }
+  button.primary { background: var(--figma-color-bg-brand, #0d99ff); color: var(--figma-color-text-onbrand, #fff); border-color: transparent; font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.small { padding: 2px 8px; font-size: 10px; }
+  .footer { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: var(--figma-color-bg, #fff); border-top: 1px solid var(--figma-color-border, #e3e3e3); }
+  .footer .actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+  .status { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  progress { width: 100%; height: 4px; margin-bottom: 6px; display: none; }
+  .warn { background: var(--figma-color-bg-warning-tertiary, #fff6d6); border-radius: 6px; padding: 6px 8px; margin: 8px 0; max-height: 140px; overflow: auto; white-space: pre-wrap; font-size: 10px; }
+  .err { background: var(--figma-color-bg-danger-tertiary, #ffe5e5); border-radius: 6px; padding: 6px 8px; margin: 8px 0; white-space: pre-wrap; font-size: 10px; }
+  details summary { cursor: pointer; color: var(--figma-color-text-secondary, #666); }
+  .hint { font-size: 10px; color: var(--figma-color-text-secondary, #666); margin: 2px 0 0 22px; }
+</style>
+</head>
+<body>
+  <h1>Variables Printer</h1>
+  <div class="muted" id="fileName">Reading file…</div>
+
+  <h2>Title</h2>
+  <input type="text" id="title" placeholder="Design tokens" />
+
+  <h2>Variable collections</h2>
+  <div id="collections" class="muted">Loading…</div>
+
+  <h2>Sections</h2>
+  <div class="grid2" id="sections">
+    <label><input type="checkbox" data-sec="colors" checked /> Colours</label>
+    <label><input type="checkbox" data-sec="numbers" checked /> Numbers (spacing, radius…)</label>
+    <label><input type="checkbox" data-sec="strings" checked /> Strings</label>
+    <label><input type="checkbox" data-sec="booleans" checked /> Booleans</label>
+    <label><input type="checkbox" data-sec="contrastMatrix" /> Contrast matrix (fg × bg)</label>
+    <label><input type="checkbox" data-sec="textStyles" checked /> Text styles <span class="tag" id="cntText"></span></label>
+    <label><input type="checkbox" data-sec="effectStyles" checked /> Effect styles (shadows) <span class="tag" id="cntEffect"></span></label>
+    <label><input type="checkbox" data-sec="paintStyles" checked /> Colour styles <span class="tag" id="cntPaint"></span></label>
+  </div>
+
+  <h2>Accessibility scores</h2>
+  <div class="grid2">
+    <label><input type="checkbox" id="vsWhite" checked /> Contrast on white</label>
+    <label><input type="checkbox" id="vsBlack" checked /> Contrast on black</label>
+    <label><input type="checkbox" id="showApca" checked /> Also show APCA Lc</label>
+  </div>
+  <div class="row">
+    <span class="fixed muted">Contrast on variable</span>
+    <select id="vsVariable"><option value="">— none —</option></select>
+  </div>
+  <div class="hint">The chosen colour variable is resolved per mode, so a brand's own page background is used for that brand's column.</div>
+
+  <div id="matrixOpts" style="display:none">
+    <h2>Contrast matrix</h2>
+    <div class="row"><span class="fixed muted" style="width:92px">Foreground regex</span><input type="text" id="fgPattern" /></div>
+    <div class="row"><span class="fixed muted" style="width:92px">Background regex</span><input type="text" id="bgPattern" /></div>
+    <div class="row"><span class="fixed muted" style="width:92px">Max per axis</span><input type="number" id="matrixMax" min="2" max="60" value="30" /></div>
+  </div>
+
+  <h2>Brands</h2>
+  <div class="hint" style="margin-left:0">Modes and collections whose names contain a matcher get the brand badge. Short matchers (≤ 3 chars) must match a whole word.</div>
+  <div id="brands"></div>
+  <button class="small" id="addBrand">+ Add brand</button>
+
+  <h2>Output</h2>
+  <label><input type="checkbox" id="bindSwatches" checked /> Bind swatches to variables (stay in sync, per-mode)</label>
+  <label><input type="checkbox" id="replacePrevious" checked /> Replace the previous printout on this page</label>
+  <label><input type="checkbox" id="showMeta" checked /> Show descriptions and code syntax</label>
+
+  <div id="warnings"></div>
+  <div id="error"></div>
+
+  <div class="footer">
+    <progress id="progress" max="100" value="0"></progress>
+    <div class="actions">
+      <div class="status muted" id="status"></div>
+      <button id="cancel">Close</button>
+      <button class="primary" id="generate" disabled>Print to canvas</button>
+    </div>
+  </div>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const send = (msg) => parent.postMessage({ pluginMessage: msg }, '*');
+  const DEFAULT_FG = '(^|[\\/\\-_. ])(text|fg|foreground|on[\\-_]?[a-z]*|content|label|icon|ink)([\\/\\-_. ]|$)';
+  const DEFAULT_BG = '(^|[\\/\\-_. ])(bg|background|surface|fill|canvas|container|page|base)([\\/\\-_. ]|$)';
+  const DEFAULT_BRANDS = [
+    { name: 'Commerzbank', match: ['commerzbank', 'coba', 'cb'], badgeBg: '#FFCC33', badgeFg: '#002E3C' },
+    { name: 'comdirect', match: ['comdirect', 'codi', 'cd'], badgeBg: '#1B2A4A', badgeFg: '#FFF100' },
+  ];
+
+  let collections = [];
+  let brands = DEFAULT_BRANDS.map((b) => ({ ...b, match: [...b.match] }));
+  let saved = null;
+
+  $('fgPattern').value = DEFAULT_FG;
+  $('bgPattern').value = DEFAULT_BG;
+
+  function brandFor(name) {
+    const lower = (name || '').toLowerCase();
+    const tokens = lower.split(/[^a-z0-9]+/).filter(Boolean);
+    for (const b of brands) for (const m of b.match) {
+      const ml = m.toLowerCase().trim();
+      if (!ml) continue;
+      if (ml.length >= 4 ? lower.includes(ml) : tokens.includes(ml)) return b;
+    }
+    return null;
+  }
+  function badge(b) {
+    return b ? `<span class="badge" style="background:${b.badgeBg};color:${b.badgeFg}">${esc(b.name)}</span>` : '';
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+  function renderBrands() {
+    $('brands').innerHTML = brands.map((b, i) => `
+      <div class="row brand-row" data-i="${i}">
+        <input type="text" data-k="name" value="${esc(b.name)}" placeholder="Brand" style="flex:1.2" />
+        <input type="text" data-k="match" value="${esc(b.match.join(', '))}" placeholder="matchers, comma separated" style="flex:2" />
+        <input class="fixed" type="color" data-k="badgeBg" value="${esc(b.badgeBg)}" title="badge background" />
+        <input class="fixed" type="color" data-k="badgeFg" value="${esc(b.badgeFg)}" title="badge text" />
+        <button class="small fixed" data-remove="${i}" title="Remove">×</button>
+      </div>`).join('');
+  }
+  $('brands').addEventListener('input', (e) => {
+    const row = e.target.closest('.brand-row'); if (!row) return;
+    const b = brands[+row.dataset.i]; const k = e.target.dataset.k;
+    if (k === 'match') b.match = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
+    else b[k] = e.target.value;
+    renderCollections();
+  });
+  $('brands').addEventListener('click', (e) => {
+    const i = e.target.dataset.remove; if (i === undefined) return;
+    brands.splice(+i, 1); renderBrands(); renderCollections();
+  });
+  $('addBrand').onclick = () => { brands.push({ name: 'Brand', match: [], badgeBg: '#444444', badgeFg: '#FFFFFF' }); renderBrands(); };
+
+  function renderCollections() {
+    if (!collections.length) { $('collections').innerHTML = '<div class="muted">No variable collections found in this file (or enabled libraries).</div>'; return; }
+    const prevSel = selectedCollections();
+    $('collections').innerHTML = collections.map((c) => {
+      const prev = prevSel.find((p) => p.id === c.id);
+      const checked = prev ? true : (saved && saved.collections) ? saved.collections.some((s) => s.id === c.id) : !c.isLibrary;
+      const modes = c.modes.map((m) => {
+        const mChecked = prev ? prev.modeIds.includes(m.modeId) : (saved && saved.collections) ? (saved.collections.find((s) => s.id === c.id) || { modeIds: c.modes.map((x) => x.modeId) }).modeIds.includes(m.modeId) : true;
+        return `<label><input type="checkbox" data-mode="${esc(m.modeId)}" data-col="${esc(c.id)}" ${mChecked ? 'checked' : ''}/> ${esc(m.name)} ${badge(brandFor(m.name))}</label>`;
+      }).join('');
+      return `<div class="card">
+        <label><input type="checkbox" data-collection="${esc(c.id)}" ${checked ? 'checked' : ''}/> <b>${esc(c.name)}</b> ${badge(brandFor(c.name))}
+          ${c.isLibrary ? `<span class="tag">library · ${esc(c.libraryName || '')}</span>` : ''}
+          <span class="muted">· ${c.variableCount} vars${c.isLibrary ? '' : ` · ${c.colorCount} colours`}</span></label>
+        <div class="modes">${modes}</div>
+      </div>`;
+    }).join('');
+    renderVsVariable();
+  }
+  function selectedCollections() {
+    return Array.from(document.querySelectorAll('input[data-collection]:checked')).map((el) => ({
+      id: el.dataset.collection,
+      modeIds: Array.from(document.querySelectorAll(`input[data-mode][data-col="${CSS.escape(el.dataset.collection)}"]:checked`)).map((m) => m.dataset.mode),
+    }));
+  }
+  function renderVsVariable() {
+    const sel = $('vsVariable');
+    const current = sel.value || (saved && saved.contrast && saved.contrast.vsVariableId) || '';
+    const chosen = new Set(selectedCollections().map((c) => c.id));
+    const opts = ['<option value="">— none —</option>'];
+    for (const c of collections) {
+      if (!chosen.has(c.id) || !c.colorVariables.length) continue;
+      opts.push(`<optgroup label="${esc(c.name)}">` + c.colorVariables.map((v) => `<option value="${esc(v.id)}" ${v.id === current ? 'selected' : ''}>${esc(v.name)}</option>`).join('') + '</optgroup>');
+    }
+    sel.innerHTML = opts.join('');
+  }
+  $('collections').addEventListener('change', renderVsVariable);
+  document.querySelector('[data-sec="contrastMatrix"]').addEventListener('change', (e) => { $('matrixOpts').style.display = e.target.checked ? '' : 'none'; });
+
+  function applySaved(s) {
+    if (!s) return;
+    if (s.title) $('title').value = s.title;
+    if (s.sections) for (const [k, v] of Object.entries(s.sections)) { const el = document.querySelector(`[data-sec="${k}"]`); if (el) el.checked = !!v; }
+    $('matrixOpts').style.display = document.querySelector('[data-sec="contrastMatrix"]').checked ? '' : 'none';
+    if (s.contrast) { $('vsWhite').checked = !!s.contrast.vsWhite; $('vsBlack').checked = !!s.contrast.vsBlack; $('showApca').checked = !!s.contrast.showApca; }
+    if (s.matrix) { if (s.matrix.fgPattern) $('fgPattern').value = s.matrix.fgPattern; if (s.matrix.bgPattern) $('bgPattern').value = s.matrix.bgPattern; if (s.matrix.max) $('matrixMax').value = s.matrix.max; }
+    if (Array.isArray(s.brands) && s.brands.length) brands = s.brands.map((b) => ({ ...b, match: [...(b.match || [])] }));
+    if (typeof s.bindSwatches === 'boolean') $('bindSwatches').checked = s.bindSwatches;
+    if (typeof s.replacePrevious === 'boolean') $('replacePrevious').checked = s.replacePrevious;
+    if (typeof s.showMeta === 'boolean') $('showMeta').checked = s.showMeta;
+  }
+
+  function config() {
+    const sections = {};
+    document.querySelectorAll('[data-sec]').forEach((el) => { sections[el.dataset.sec] = el.checked; });
+    return {
+      title: $('title').value.trim() || 'Design tokens',
+      collections: selectedCollections(),
+      sections,
+      contrast: { vsWhite: $('vsWhite').checked, vsBlack: $('vsBlack').checked, vsVariableId: $('vsVariable').value || null, showApca: $('showApca').checked },
+      matrix: { fgPattern: $('fgPattern').value, bgPattern: $('bgPattern').value, max: +$('matrixMax').value || 30 },
+      brands,
+      bindSwatches: $('bindSwatches').checked,
+      replacePrevious: $('replacePrevious').checked,
+      showMeta: $('showMeta').checked,
+    };
+  }
+
+  $('generate').onclick = () => {
+    $('generate').disabled = true; $('warnings').innerHTML = ''; $('error').innerHTML = '';
+    $('progress').style.display = 'block'; $('progress').value = 0; $('status').textContent = 'Starting…';
+    send({ type: 'generate', config: config() });
+  };
+  $('cancel').onclick = () => send({ type: 'cancel' });
+
+  window.onmessage = (e) => {
+    const msg = e.data.pluginMessage; if (!msg) return;
+    if (msg.type === 'ready') {
+      collections = msg.collections; saved = msg.savedConfig;
+      $('fileName').textContent = `${msg.fileName} · ${collections.length} collection${collections.length === 1 ? '' : 's'} · ${msg.styles.text} text / ${msg.styles.effect} effect / ${msg.styles.paint} colour styles`;
+      $('cntText').textContent = msg.styles.text; $('cntEffect').textContent = msg.styles.effect; $('cntPaint').textContent = msg.styles.paint;
+      $('title').value = `Design tokens · ${msg.fileName}`;
+      applySaved(saved);
+      renderBrands(); renderCollections();
+      $('generate').disabled = false; $('status').textContent = 'Ready';
+    } else if (msg.type === 'progress') {
+      $('status').textContent = msg.message; if (typeof msg.pct === 'number') $('progress').value = msg.pct;
+    } else if (msg.type === 'done') {
+      $('progress').value = 100; $('status').textContent = `Done · ${msg.nodeCount} layers`; $('generate').disabled = false;
+      if (msg.warnings.length) $('warnings').innerHTML = `<div class="warn"><b>${msg.warnings.length} note${msg.warnings.length === 1 ? '' : 's'}</b>\n${msg.warnings.map(esc).join('\n')}</div>`;
+    } else if (msg.type === 'error') {
+      $('status').textContent = 'Failed'; $('generate').disabled = false; $('progress').style.display = 'none';
+      $('error').innerHTML = `<div class="err">${esc(msg.message)}</div>`;
+    }
+  };
+  send({ type: 'init' });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "name": "Variables Printer (Commerzbank · comdirect)",
+  "id": "figma-variables-printer-local",
+  "api": "1.0.0",
+  "main": "dist/code.js",
+  "ui": "dist/ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": { "allowedDomains": ["none"] }
+}

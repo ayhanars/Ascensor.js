@@ -1,0 +1,20 @@
+{
+  "name": "figma-variables-printer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Figma plugin: prints local variables, text styles and effect styles to the canvas as a brand-aware token sheet with WCAG/APCA contrast scores.",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "watch": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node build.mjs --test && node --test dist-test/*.test.mjs",
+    "check": "npm run typecheck && npm run test && npm run build"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.113.0",
+    "@types/node": "^24.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.8.0"
+  }
+}
