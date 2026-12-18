@@ -375,11 +375,21 @@ let exported = '';
 test('scanning a library file finds the combinations used in components', async () => {
   buildComponents();
   state.posted.length = 0;
+  (globalThis as any).__VP_YIELD_MS = 0;
   await onmessage({ type: 'scan-usage', scope: 'file', componentsOnly: true });
+  (globalThis as any).__VP_YIELD_MS = undefined;
   assert.equal(lastOfType('error'), undefined, lastOfType('error')?.message);
   const done = lastOfType('scan-done');
   assert.ok(done, 'scan finished');
-  assert.ok(state.posted.some((m) => m.type === 'progress' && m.phase === 'Reading colours'));
+  const prog = state.posted.filter((m) => m.type === 'progress');
+  const phases = [...new Set(prog.map((m) => m.phase.split(' · ')[0]))];
+  assert.deepEqual(phases, ['Step 1 of 4', 'Step 2 of 4', 'Step 3 of 4', 'Step 4 of 4'], 'the scan reports its steps in order');
+  assert.ok(prog.every((m) => m.pct !== null), 'the bar always shows a percentage');
+  for (let k = 1; k < prog.length; k++) assert.ok(prog[k].pct >= prog[k - 1].pct - 1e-9, `bar never goes back: ${prog[k - 1].pct} → ${prog[k].pct} (${prog[k].phase})`);
+  assert.ok(prog[prog.length - 1].pct >= 95);
+  assert.ok(prog.some((m) => /^Step 2/.test(m.phase) && m.detail.includes('"Page 1" › "Card"')), 'the frame being searched is named');
+  assert.ok(prog.some((m) => /^Step 3/.test(m.phase) && / layers · \d+ combinations · Card$/.test(m.detail)), prog.filter((m) => /^Step 3/.test(m.phase)).map((m) => m.detail).join('\n'));
+  assert.ok(prog[prog.length - 1].nodes > 0, 'layers checked are counted');
   assert.equal(done.file.pairs, 7, 'button text + icon, card default/muted text + icon, tooltip, link');
   assert.equal(done.noBackground, 1, 'the link text is transparent');
   assert.deepEqual(done.transparent, [{ where: 'Link', layers: 1, colours: 1 }]);
@@ -389,7 +399,26 @@ test('scanning a library file finds the combinations used in components', async 
   assert.equal(state.storage['variables-printer-usage-v1'], undefined, 'a scan is exported, not stored');
 });
 
+test('a big component set is read once, not once per layer', async () => {
+  const set = node('COMPONENT_SET', 'Big set', page, { x: 9000, w: 2000, h: 2000 });
+  for (let k = 0; k < 150; k++) {
+    const v = node('COMPONENT', `Variant=${k}`, set, { fill: 'bgbrand', x: 0, y: k * 50, w: 120, h: 40 });
+    node('TEXT', 'Label', v, { fill: 'onbrand', x: 10, y: 10, w: 60, h: 16 });
+  }
+  let reads = 0;
+  const kids = set.children;
+  Object.defineProperty(set, 'children', { get() { reads++; return kids; }, configurable: true });
+  state.posted.length = 0;
+  await onmessage({ type: 'scan-usage', scope: 'page', componentsOnly: true });
+  assert.ok(lastOfType('scan-done'), lastOfType('error')?.message);
+  assert.ok(reads < 10, `component set children read ${reads} times`);
+  delete (set as any).children;
+  (set as any).children = kids;
+  set.remove();
+});
+
 test('export puts the chosen background behind transparent layers', async () => {
+  await onmessage({ type: 'scan-usage', scope: 'file', componentsOnly: true });
   state.posted.length = 0;
   await onmessage({ type: 'export-usage', background: 'color-background-page', perComponent: {} });
   const ex = lastOfType('export-ready');

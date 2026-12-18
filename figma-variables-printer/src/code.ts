@@ -6,7 +6,7 @@ import { created, loadBaseFonts } from './figma/nodes';
 import { CancelledError, Progress, withTimeout } from './figma/progress';
 import { findPreviousOutputs, placeRow, renderSheet, type CollectionData, type ModeInfo } from './figma/render';
 import { Resolver } from './figma/resolve';
-import { scanUsage } from './figma/scan';
+import { scanCounter, scanUsage } from './figma/scan';
 import { makeUsageContext, type UsageContext } from './figma/usage-pairs';
 import {
   applyBackgrounds, asStore, findChoice, fromJson, mergePairs, summarise, toJson, transparentGroups, USAGE_STORAGE_KEY,
@@ -275,7 +275,7 @@ async function generate(config: Config): Promise<void> {
 let lastScan: { file: UsageFile; choices: BackgroundChoice[] } | null = null;
 
 /** Colour variables that can be chosen as background: seen in the scan, local, and from enabled libraries. */
-async function backgroundChoices(file: UsageFile): Promise<BackgroundChoice[]> {
+async function backgroundChoices(file: UsageFile, progress: Progress): Promise<BackgroundChoice[]> {
   const out: BackgroundChoice[] = [];
   const seen = new Set<string>();
   const push = (c: BackgroundChoice) => {
@@ -288,14 +288,23 @@ async function backgroundChoices(file: UsageFile): Promise<BackgroundChoice[]> {
     for (const v of await figma.variables.getLocalVariablesAsync('COLOR')) push({ name: v.name, key: v.key, id: v.id });
   } catch { /* ignore */ }
   try {
-    const libs = await withTimeout(figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync(), NET_TIMEOUT, 'Listing libraries');
-    for (const lib of libs) {
-      try {
-        const vars = await withTimeout(figma.teamLibrary.getVariablesInLibraryCollectionAsync(lib.key), NET_TIMEOUT, 'Listing library variables');
-        for (const v of vars) if (v.resolvedType === 'COLOR') push({ name: v.name, key: v.key });
-      } catch { /* one library failing is fine */ }
-    }
-  } catch { /* offline: local and seen backgrounds only */ }
+    const libs = await withTimeout(figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync(), 15000, 'Listing libraries');
+    progress.setSpan(95, 100, libs.length);
+    let done = 0;
+    // all libraries at once: they are network calls, so waiting for each in turn only adds up
+    const lists = await Promise.all(libs.map((lib) =>
+      withTimeout(figma.teamLibrary.getVariablesInLibraryCollectionAsync(lib.key), 15000, 'Listing library variables')
+        .catch(() => [] as LibraryVariable[])
+        .then(async (vars) => {
+          done++;
+          await progress.step(1, `${done} / ${libs.length} collections · ${lib.libraryName} · ${lib.name}`);
+          return vars;
+        })));
+    for (const vars of lists) for (const v of vars) if (v.resolvedType === 'COLOR') push({ name: v.name, key: v.key });
+  } catch (e) {
+    if (e instanceof CancelledError) throw e;
+    /* offline: local and seen backgrounds only */
+  }
   return out;
 }
 
@@ -305,13 +314,14 @@ async function scan(scope: 'selection' | 'page' | 'file', componentsOnly: boolea
   const started = Date.now();
   const warnings: string[] = [];
   created.count = 0;
-  const progress = new Progress((s) => post({ type: 'progress', ...s }), () => 0);
+  scanCounter.layers = 0;
+  const progress = new Progress((s) => post({ type: 'progress', ...s }), () => scanCounter.layers, 50);
   active = progress;
   try {
     const { file, stats } = await scanUsage({ scope, componentsOnly }, progress, warnings);
-    progress.setTotal(0);
-    await progress.phaseStart('Listing background variables');
-    const choices = await backgroundChoices(file);
+    progress.setSpan(95, 100, 1);
+    await progress.phaseStart('Step 4 of 4 · Listing colour variables for transparent layers', 'this file and its libraries');
+    const choices = await backgroundChoices(file, progress);
     lastScan = { file, choices };
     const seconds = Math.round((Date.now() - started) / 100) / 10;
     post({

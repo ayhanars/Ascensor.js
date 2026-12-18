@@ -47,31 +47,46 @@ export async function scanUsage(opts: ScanOptions, progress: Progress, warnings:
     return p;
   };
 
-  await progress.phaseStart('Finding layers', scopeLabel(opts.scope));
+  // Step 1: load pages (only needed for "All pages"; each load is async and reported).
   const pages: PageNode[] = opts.scope === 'file' ? [...figma.root.children] : [figma.currentPage];
-  const batches: { page: PageNode; nodes: SceneNode[] }[] = [];
-  for (const page of pages) {
+  const loaded: PageNode[] = [];
+  progress.setSpan(0, opts.scope === 'file' ? 10 : 0, pages.length);
+  for (const [k, page] of pages.entries()) {
     if (opts.scope === 'file') {
-      await progress.phaseStart('Finding layers', `Loading page "${page.name}"`);
+      await progress.phaseStart(`Step 1 of 4 · Loading pages`, `Page ${k + 1} / ${pages.length} · "${page.name}"`);
       try { await page.loadAsync(); } catch (e) { warnings.push(`Page "${page.name}" could not be loaded: ${e instanceof Error ? e.message : String(e)}`); continue; }
     }
-    let nodes: SceneNode[];
-    if (opts.scope === 'selection') {
-      nodes = [];
-      for (const n of page.selection) {
-        if (FG_TYPE_SET.has(n.type)) nodes.push(n);
-        if ('findAllWithCriteria' in n) nodes.push(...(n as ChildrenMixin).findAllWithCriteria({ types: [...FG_TYPES] }));
-      }
-    } else {
-      nodes = page.findAllWithCriteria({ types: [...FG_TYPES] });
-    }
-    batches.push({ page, nodes });
+    loaded.push(page);
+    await progress.step(1);
   }
-  const total = batches.reduce((n, b) => n + b.nodes.length, 0);
-  if (opts.scope === 'selection' && !total) warnings.push('Nothing selected: select components or frames to scan, or scan the page.');
-  progress.setTotal(total);
-  await progress.phaseStart('Reading colours', `${total.toLocaleString()} text and vector layers`);
 
+  // Step 2: find text and vector layers, one frame / component at a time so Figma never blocks for long.
+  const units: { page: PageNode; node: SceneNode; path: string }[] = [];
+  for (const page of loaded) {
+    const roots = opts.scope === 'selection' ? [...page.selection] : [...page.children];
+    for (const n of roots) if (n.getPluginData(PLUGIN_DATA_KEY) !== '1') splitUnits(n, page, `"${page.name}"`, units, 0);
+  }
+  const batches: { page: PageNode; nodes: SceneNode[] }[] = [];
+  progress.setSpan(opts.scope === 'file' ? 10 : 0, 25, units.length);
+  await progress.phaseStart('Step 2 of 4 · Finding text and icon layers', `${units.length.toLocaleString()} frames and components`);
+  let found = 0;
+  for (const [k, u] of units.entries()) {
+    // say what is next before the (synchronous) search, so a slow frame shows by name
+    await progress.step(0, `${k + 1} / ${units.length} · ${u.path} · ${found.toLocaleString()} layers so far`);
+    const nodes: SceneNode[] = FG_TYPE_SET.has(u.node.type) ? [u.node] : [];
+    if ('findAllWithCriteria' in u.node) nodes.push(...(u.node as ChildrenMixin).findAllWithCriteria({ types: [...FG_TYPES] }));
+    found += nodes.length;
+    const last = batches[batches.length - 1];
+    if (last && last.page === u.page) last.nodes.push(...nodes); else batches.push({ page: u.page, nodes });
+    await progress.step(1);
+  }
+  const total = found;
+  if (opts.scope === 'selection' && !total) warnings.push('Nothing selected: select components or frames to scan, or scan the page.');
+
+  // Step 3: read colours and backgrounds.
+  progress.setSpan(25, 95, total);
+  await progress.phaseStart('Step 3 of 4 · Reading colours and backgrounds', `${total.toLocaleString()} text and vector layers`);
+  const cache = new ScanCache();
   let truncated = false;
   let i = 0;
   for (const { page, nodes } of batches) {
@@ -79,13 +94,14 @@ export async function scanUsage(opts: ScanOptions, progress: Progress, warnings:
     for (const node of nodes) {
       i++;
       try {
-        await scanNode(node as AnyNode, canvas, opts, pairs, stats, varInfo);
+        await scanNode(node as AnyNode, canvas, opts, pairs, stats, varInfo, cache);
       } catch (e) {
         // one odd layer must not stop the scan
         if (stats.layers < 3) warnings.push(`Layer "${node.name}" skipped: ${e instanceof Error ? e.message : String(e)}`);
       }
+      scanCounter.layers = i;
       if (pairs.size >= MAX_PAIRS_PER_FILE) { truncated = true; break; }
-      await progress.step(1, `${i.toLocaleString()} / ${total.toLocaleString()} · ${pairs.size} combinations`);
+      await progress.step(1, `${i.toLocaleString()} / ${total.toLocaleString()} layers · ${pairs.size.toLocaleString()} combinations · ${cache.where(node)}`);
     }
     if (truncated) break;
   }
@@ -103,6 +119,84 @@ export async function scanUsage(opts: ScanOptions, progress: Progress, warnings:
   return { file, stats };
 }
 
+/** Layers checked so far, shown in the panel while scanning. */
+export const scanCounter = { layers: 0 };
+
+const CONTAINERS = new Set(['SECTION', 'FRAME', 'GROUP']);
+/** frames with more children than this are split so one search never takes long */
+const SPLIT_OVER = 8;
+
+/** Breaks sections and big layout frames into their children; components and instances stay whole. */
+function splitUnits(n: SceneNode, page: PageNode, path: string, out: { page: PageNode; node: SceneNode; path: string }[], depth: number): void {
+  const kids = 'children' in n ? (n as ChildrenMixin).children : null;
+  if (kids && depth < 4 && CONTAINERS.has(n.type) && (n.type === 'SECTION' || kids.length > SPLIT_OVER)) {
+    if (n.visible === false) return;
+    const here = `${path} › "${n.name}"`;
+    // the container's own fill matters only as a background; its children are searched one by one
+    for (const c of kids) splitUnits(c, page, here, out, depth + 1);
+    return;
+  }
+  out.push({ page, node: n, path: `${path} › "${n.name}"` });
+}
+
+/**
+ * Remembers what was read about parents and siblings: many layers share them, and reading a
+ * parent's children again for every layer makes big component sets very slow.
+ */
+class ScanCache {
+  private kids = new Map<string, { list: ReadonlyArray<SceneNode>; index: Map<string, number> }>();
+  private fill = new Map<string, RawRef | null>();
+  private boxes = new Map<string, Rect | null>();
+  private names = new Map<string, string>();
+
+  children(p: BaseNode & ChildrenMixin): { list: ReadonlyArray<SceneNode>; index: Map<string, number> } {
+    let c = this.kids.get(p.id);
+    if (!c) {
+      const list = p.children;
+      c = { list, index: new Map(list.map((n, k) => [n.id, k])) };
+      this.kids.set(p.id, c);
+    }
+    return c;
+  }
+
+  box(n: SceneNode): Rect | null {
+    if (!this.boxes.has(n.id)) this.boxes.set(n.id, n.absoluteBoundingBox);
+    return this.boxes.get(n.id) ?? null;
+  }
+
+  /** The top visible fill as a background layer; null when the node paints nothing. */
+  topFill(n: AnyNode): RawRef | null {
+    if (this.fill.has(n.id)) return this.fill.get(n.id)!;
+    let r: RawRef | null = null;
+    const fills = n.fills;
+    if (fills && fills !== figma.mixed) {
+      const visible = fills.filter((p) => p.visible !== false && (p.opacity ?? 1) > 0);
+      if (visible.length) {
+        const top = visible[visible.length - 1];
+        const layerOpacity = n.opacity ?? 1;
+        r = top.type === 'SOLID' ? { paint: top, opacity: layerOpacity } : { paint: null, opacity: 1 };
+      }
+    }
+    this.fill.set(n.id, r);
+    return r;
+  }
+
+  /** "Button" for progress: the nearest component name above, cached. */
+  where(n: SceneNode): string {
+    const p = n.parent;
+    if (!p) return '';
+    let w = this.names.get(p.id);
+    if (w === undefined) {
+      w = '';
+      for (let q: BaseNode | null = p; q && q.type !== 'PAGE'; q = q.parent) {
+        if (q.type === 'COMPONENT_SET' || q.type === 'COMPONENT' || q.type === 'INSTANCE') w = q.name;
+      }
+      this.names.set(p.id, w);
+    }
+    return w;
+  }
+}
+
 export function fileId(): string {
   const key = (figma as { fileKey?: string }).fileKey;
   return key ? `file:${key}` : `name:${figma.root.name}`;
@@ -114,14 +208,14 @@ function scopeLabel(s: ScanScope): string {
 
 async function scanNode(
   node: AnyNode, canvas: UsageRef, opts: ScanOptions, pairs: Map<string, UsagePair>, stats: ScanStats,
-  varInfo: (id: string) => Promise<{ key?: string; name?: string }>,
+  varInfo: (id: string) => Promise<{ key?: string; name?: string }>, cache: ScanCache,
 ): Promise<void> {
   if (!node.visible) return;
   const isText = node.type === 'TEXT';
   if (!isText && (node.width > MAX_ICON_SIZE || node.height > MAX_ICON_SIZE)) return;
 
   // Walk up once: visibility, where it lives, and the background stack.
-  const ctx = context(node, canvas);
+  const ctx = context(node, canvas, cache);
   if (!ctx) return; // hidden ancestor
   if (opts.componentsOnly && !ctx.inComponent) return;
   stats.layers++;
@@ -162,7 +256,7 @@ async function scanNode(
 interface RawRef { paint: SolidPaint | null; opacity: number; canvas?: UsageRef }
 
 /** Background stack (nearest first, until opaque), where the layer lives, and if it is shown at all. */
-function context(node: AnyNode, canvas: UsageRef): { backgrounds: RawRef[]; where: string; inComponent: boolean } | null {
+function context(node: AnyNode, canvas: UsageRef, cache: ScanCache): { backgrounds: RawRef[]; where: string; inComponent: boolean } | null {
   const box = node.absoluteBoundingBox;
   const backgrounds: RawRef[] = [];
   let opaque = false;
@@ -171,16 +265,10 @@ function context(node: AnyNode, canvas: UsageRef): { backgrounds: RawRef[]; wher
   let topFrame: string | null = null;
   const push = (n: AnyNode): void => {
     if (opaque) return;
-    const fills = n.fills;
-    if (!fills || fills === figma.mixed) return;
-    const visible = fills.filter((p) => p.visible !== false && (p.opacity ?? 1) > 0);
-    if (!visible.length) return;
-    const top = visible[visible.length - 1];
-    const layerOpacity = n.opacity ?? 1;
-    if (top.type !== 'SOLID') { backgrounds.push({ paint: null, opacity: 1 }); opaque = true; return; }
-    const a = (top.opacity ?? 1) * layerOpacity;
-    backgrounds.push({ paint: top, opacity: layerOpacity });
-    if (a >= 0.999) opaque = true;
+    const r = cache.topFill(n);
+    if (!r) return;
+    backgrounds.push(r);
+    if (!r.paint || (r.paint.opacity ?? 1) * r.opacity >= 0.999) opaque = true;
   };
 
   let child: BaseNode = node;
@@ -189,12 +277,14 @@ function context(node: AnyNode, canvas: UsageRef): { backgrounds: RawRef[]; wher
     const p = parent as unknown as AnyNode;
     if (p.visible === false) return null;
     // shapes painted underneath the layer, inside the same parent
-    if (!opaque && p.children && box) {
-      const idx = p.children.indexOf(child as SceneNode);
+    if (!opaque && 'children' in p && box) {
+      const kids = cache.children(p as unknown as BaseNode & ChildrenMixin);
+      const idx = kids.index.get(child.id) ?? -1;
       for (let k = idx - 1; k >= 0 && !opaque; k--) {
-        const s = p.children[k] as AnyNode;
+        const s = kids.list[k] as AnyNode;
         if (!s.visible || s.type === 'TEXT') continue;
-        if (!covers(s.absoluteBoundingBox, box)) continue;
+        if (!cache.topFill(s)) continue; // paints nothing: cheap skip before reading its bounds
+        if (!covers(cache.box(s), box)) continue;
         push(s);
       }
     }

@@ -33,8 +33,20 @@ export class Progress {
   private done = 0;
   private total = 0;
   private lastYield = Date.now();
+  /** part of the overall bar the current step fills, in percent; null = the whole bar */
+  private span: [number, number] | null = null;
 
-  constructor(private readonly emitFn: (s: ProgressSnapshot) => void, private readonly nodeCount: () => number) {}
+  constructor(
+    private readonly emitFn: (s: ProgressSnapshot) => void,
+    private readonly nodeCount: () => number,
+    private readonly yieldMs?: number,
+  ) {}
+
+  /** Let the next steps fill `from`..`to` percent of the bar (a run made of several steps). */
+  setSpan(from: number, to: number, total: number): void {
+    this.span = [from, to];
+    this.setTotal(total);
+  }
 
   /** Switch to determinate mode with `total` work units (0 = unknown / indeterminate). */
   setTotal(total: number): void {
@@ -59,7 +71,9 @@ export class Progress {
 
   async maybeYield(): Promise<void> {
     if (this.cancelled) throw new CancelledError();
-    if (Date.now() - this.lastYield >= yieldEveryMs()) {
+    const forced = (globalThis as { __VP_YIELD_MS?: number }).__VP_YIELD_MS;
+    const budget = typeof forced === 'number' ? forced : this.yieldMs ?? yieldEveryMs();
+    if (Date.now() - this.lastYield >= budget) {
       this.emit();
       await this.yieldNow();
     }
@@ -70,7 +84,13 @@ export class Progress {
   }
 
   snapshot(): ProgressSnapshot {
-    const pct = this.total > 0 ? Math.min(100, (this.done / this.total) * 100) : null;
+    let pct: number | null;
+    if (this.span) {
+      const [a, b] = this.span;
+      pct = a + (this.total > 0 ? Math.min(1, this.done / this.total) : 0) * (b - a);
+    } else {
+      pct = this.total > 0 ? Math.min(100, (this.done / this.total) * 100) : null;
+    }
     return { phase: this.phase, detail: this.detail, done: Math.min(this.done, this.total), total: this.total, pct, nodes: this.nodeCount() };
   }
 

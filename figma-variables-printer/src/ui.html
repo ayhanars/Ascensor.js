@@ -450,14 +450,21 @@
     const elapsed = now - run.started;
     const quiet = now - run.lastUpdate;
     let eta = '';
-    if (run.pct > 3 && run.pct < 100 && run.renderStarted) {
+    if (runKind === 'scan') {
+      // estimate from the layer-reading step only: the earlier steps run at a different pace
+      if (run.readStarted && run.done > 20 && run.done < run.total) {
+        const left = (now - run.readStarted) * (run.total - run.done) / run.done;
+        eta = ` · about ${fmt(left)} left`;
+      }
+    } else if (run.pct > 3 && run.pct < 100 && run.renderStarted) {
       const spent = now - run.renderStarted;
       const left = spent * (100 - run.pct) / run.pct;
       eta = ` · about ${fmt(left)} left`;
     }
     const stalled = quiet > 8000;
-    $('timing').innerHTML = `Elapsed ${fmt(elapsed)}${eta} · ${run.nodes.toLocaleString()} layers` +
-      (stalled ? ` · <span class="stall">no update for ${Math.round(quiet / 1000)} s, Figma is busy with a large step</span>` : '');
+    const what = runKind === 'scan' ? 'layers checked' : 'layers';
+    $('timing').innerHTML = `Elapsed ${fmt(elapsed)}${eta} · ${run.nodes.toLocaleString()} ${what}` +
+      (stalled ? ` · <span class="stall">no update for ${Math.round(quiet / 1000)} s: Figma is still busy with ${runKind === 'scan' ? 'the frame named above' : 'a large step'}, it has not stopped</span>` : '');
   }
   function startRun(kind) {
     runKind = kind || 'print';
@@ -576,6 +583,7 @@
         log(msg.phase + (msg.detail ? ` (${msg.detail})` : ''));
       }
       if (msg.pct !== null && !run.renderStarted && msg.total > 0 && !/^Importing/.test(msg.phase)) run.renderStarted = Date.now();
+      if (/^Step 3/.test(msg.phase)) { if (!run.readStarted) run.readStarted = Date.now(); run.done = msg.done; run.total = msg.total; } else if (run.readStarted) run.readStarted = 0;
       run.pct = msg.pct === null ? 0 : msg.pct;
       $('phase').textContent = msg.phase;
       $('detail').textContent = msg.detail || '\u00a0';
