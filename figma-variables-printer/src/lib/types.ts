@@ -1,6 +1,6 @@
 import type { BrandSpec } from './classify';
 import type { RolePatterns } from './roles';
-import type { UsageFileSummary } from './usage';
+import type { BackgroundChoice, UsageFileSummary } from './usage';
 
 /** Message payloads shared between the plugin main thread and the UI iframe. */
 
@@ -91,7 +91,11 @@ export type UiToMain =
   | { type: 'preview-pairs'; id: string; roles: RolePatterns }
   /** find the colour combinations used in layers and remember them for printing */
   | { type: 'scan-usage'; scope: 'selection' | 'page' | 'file'; componentsOnly: boolean }
-  /** forget scanned combinations: one file, or all when id is omitted */
+  /** build the JSON of the last scan; `background` / `perComponent` are typed variable names, 'none' = leave unscored */
+  | { type: 'export-usage'; background: string; perComponent: Record<string, string> }
+  /** load exported JSON files for printing */
+  | { type: 'import-usage'; files: { name: string; text: string }[] }
+  /** forget loaded combinations: one file, or all when id is omitted */
   | { type: 'clear-usage'; id?: string };
 
 export interface PairPreviewItem {
@@ -117,8 +121,15 @@ export interface ProgressPayload {
 
 export type MainToUi =
   | { type: 'ready'; fileName: string; collections: CollectionSummary[]; styles: StyleCounts; savedConfig: Partial<Config> | null; defaultRoles: RolePatterns; defaultFallbackBrand: string; usage: UsageFileSummary[] }
-  | { type: 'usage'; files: UsageFileSummary[] }
-  | { type: 'scan-done'; files: UsageFileSummary[]; file: UsageFileSummary; layers: number; sightings: number; unbound: number; noBackground: number; warnings: string[]; seconds: number }
+  | { type: 'usage'; files: UsageFileSummary[]; errors?: string[] }
+  | {
+    type: 'scan-done'; file: UsageFileSummary; layers: number; sightings: number; unbound: number; noBackground: number; warnings: string[]; seconds: number;
+    /** components with transparent text / icon layers */
+    transparent: { where: string; layers: number; colours: number }[];
+    /** colour variables that can be picked as background (names; backgrounds seen in the scan first) */
+    choices: string[];
+  }
+  | { type: 'export-ready'; fileName: string; json: string; pairs: number; unscored: number; resolved: { typed: string; name: string | null }[] }
   | { type: 'libraries'; collections: CollectionSummary[]; error?: string }
   | ({ type: 'progress' } & ProgressPayload)
   | { type: 'done'; nodeCount: number; frameCount: number; warnings: string[]; seconds: number; failures: number; checks: number }

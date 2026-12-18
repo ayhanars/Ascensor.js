@@ -371,20 +371,36 @@ function buildComponents(): void {
 const cellOf = (root: FakeNode, name: string) => root.findAll((n) => n.name === name)[0];
 const pairRows = (c: FakeNode) => c.findAll((n) => n.type === 'FRAME' && n.name.startsWith('on ')).map((n) => n.name.slice(3));
 
-test('scan finds the combinations used in components and remembers them', async () => {
+let exported = '';
+test('scanning a library file finds the combinations used in components', async () => {
   buildComponents();
   state.posted.length = 0;
-  await onmessage({ type: 'scan-usage', scope: 'page', componentsOnly: true });
+  await onmessage({ type: 'scan-usage', scope: 'file', componentsOnly: true });
   assert.equal(lastOfType('error'), undefined, lastOfType('error')?.message);
   const done = lastOfType('scan-done');
   assert.ok(done, 'scan finished');
   assert.ok(state.posted.some((m) => m.type === 'progress' && m.phase === 'Reading colours'));
   assert.equal(done.file.pairs, 7, 'button text + icon, card default/muted text + icon, tooltip, link');
-  assert.equal(done.files.length, 1);
-  assert.equal(done.noBackground, 1, 'the link text sits straight on the canvas');
-  const stored = state.storage['variables-printer-usage-v1'] as any;
-  const pairs = Object.values(stored.files as Record<string, any>)[0].pairs as any[];
-  const byFg = (id: string) => pairs.filter((p) => p.fg.id === `VariableID:${id}`);
+  assert.equal(done.noBackground, 1, 'the link text is transparent');
+  assert.deepEqual(done.transparent, [{ where: 'Link', layers: 1, colours: 1 }]);
+  assert.equal(done.choices[0], 'colour/bg/brand', 'backgrounds seen in the scan come first');
+  assert.ok(done.choices.includes('colour/bg/page'));
+  assert.ok(done.choices.includes('colour/link'), 'library colours can be chosen too');
+  assert.equal(state.storage['variables-printer-usage-v1'], undefined, 'a scan is exported, not stored');
+});
+
+test('export puts the chosen background behind transparent layers', async () => {
+  state.posted.length = 0;
+  await onmessage({ type: 'export-usage', background: 'color-background-page', perComponent: {} });
+  const ex = lastOfType('export-ready');
+  assert.ok(ex, lastOfType('error')?.message);
+  assert.equal(ex.fileName, 'Design-System.colour-combinations.json');
+  assert.equal(ex.unscored, 0);
+  assert.deepEqual(ex.resolved, [{ typed: 'color-background-page', name: 'colour/bg/page' }], 'colour/bg/page matches color-background-page');
+  const json = JSON.parse(ex.json);
+  assert.equal(json.format, 'variables-printer/colour-combinations');
+  assert.equal(json.transparent.default, 'color-background-page');
+  const byFg = (id: string) => json.pairs.filter((p: any) => p.fg.id === `VariableID:${id}`);
   assert.equal(byFg('textdis').length, 0, 'hidden layers and layers outside components are skipped');
   const def = byFg('textdef');
   assert.equal(def.length, 1);
@@ -396,16 +412,30 @@ test('scan finds the combinations used in components and remembers them', async 
   assert.equal(byFg('onbrand')[0].where[0], 'Button', 'named after the component set');
   assert.equal(byFg('tooltip')[0].bg[0].hex, '#333333', 'shape underneath the text counts as its background');
   assert.equal(byFg('tooltip')[0].bg[0].key, undefined);
-  assert.ok(byFg('onprimary')[0].bg[0].canvas);
-  assert.equal(pairs.filter((p) => p.bg.some((b: any) => b.key === 'key-bgbrand') && p.fg.id === 'VariableID:bgbrand').length, 0, 'large artwork is not an icon');
+  const link = byFg('onprimary')[0];
+  assert.deepEqual([link.bg[0].key, link.bg[0].assumed, link.bg.length], ['key-bgpage', true, 1]);
+  assert.equal(json.pairs.filter((p: any) => p.fg.id === 'VariableID:bgbrand').length, 0, 'large artwork is not an icon');
+  exported = ex.json;
+
+  await onmessage({ type: 'export-usage', background: 'color-background-page', perComponent: { Link: 'none' } });
+  const ex2 = lastOfType('export-ready');
+  assert.equal(ex2.unscored, 1, 'a component can be left unscored');
+  assert.ok(JSON.parse(ex2.json).pairs.find((p: any) => p.fg.id === 'VariableID:onprimary').bg[0].canvas);
 });
 
-test('printing scores only the combinations found, in every mode', async () => {
+test('loading the JSON in the variables file scores only those combinations, in every mode', async () => {
+  for (const n of componentsPage) n.remove();
   state.posted.length = 0;
+  await onmessage({ type: 'import-usage', files: [{ name: 'broken.json', text: '{' }, { name: 'other.json', text: '{"hello":1}' }, { name: 'ds.json', text: exported }] });
+  const u = lastOfType('usage');
+  assert.equal(u.files.length, 1);
+  assert.equal(u.files[0].pairs, 7);
+  assert.deepEqual(u.errors, ['broken.json is not valid JSON', 'other.json is not a colour combinations file exported by this plugin']);
+
   await onmessage({ type: 'generate', config: { ...fullConfig(), pairSource: 'usage' } });
   assert.equal(lastOfType('error'), undefined, lastOfType('error')?.message);
   const done = lastOfType('done');
-  assert.ok(!done.warnings.some((w: string) => w.includes('No scanned combinations yet')), done.warnings.join('\n'));
+  assert.ok(!done.warnings.some((w: string) => w.includes('No colour combination files loaded')), done.warnings.join('\n'));
   const brand = sheet('Brand');
   const all = texts(brand);
   assert.ok(all.some((t) => t.startsWith('Accessibility (combinations found in 1 scanned file)')), all.filter((t) => t.startsWith('Accessibility')).join('|'));
@@ -414,6 +444,7 @@ test('printing scores only the combinations found, in every mode', async () => {
     assert.deepEqual(pairRows(cellOf(brand, `colour/text/on-brand · ${mode}`)), ['brand']);
     assert.deepEqual(pairRows(cellOf(brand, `colour/icon/default · ${mode}`)), ['page']);
     assert.deepEqual(pairRows(cellOf(brand, `colour/text/tooltip · ${mode}`)), ['#333333 (no variable)']);
+    assert.deepEqual(pairRows(cellOf(brand, `colour/brand/on-primary · ${mode}`)), ['page (assumed)']);
   }
   const muted = texts(cellOf(brand, 'colour/text/muted · Commerzbank'));
   assert.ok(muted.includes('3.54 · Fail'), `14 px text needs 4.5:1: ${muted.join('|')}`);
@@ -421,20 +452,16 @@ test('printing scores only the combinations found, in every mode', async () => {
   assert.ok(texts(cellOf(brand, 'colour/text/default')).includes('Found 2× · text on 1 background'));
   assert.ok(all.some((t) => t.includes('not found in any scanned layer')));
   assert.ok(all.some((t) => t.startsWith('colour/text/disabled')), 'disabled text is listed as not found');
-  assert.ok(all.some((t) => t.includes('only found straight on the canvas')));
-  assert.ok(all.some((t) => t.startsWith('colour/brand/on-primary  ·  Link')));
   assert.ok(texts(cellOf(brand, 'colour/text/disabled')).includes('Text · not found in the scanned files'));
-  // primitives stay unscored
-  assert.ok(!texts(sheet('Primitives')).some((t) => / · (Pass|Fail|AA)/.test(t)));
+  assert.ok(!texts(sheet('Primitives')).some((t) => / · (Pass|Fail|AA)/.test(t)), 'primitives stay unscored');
 });
 
-test('scans can be forgotten; printing then falls back to token names', async () => {
-  for (const n of componentsPage) n.remove();
+test('loaded files can be removed; printing then falls back to token names', async () => {
   state.posted.length = 0;
   await onmessage({ type: 'clear-usage' });
   assert.deepEqual(lastOfType('usage').files, []);
   await onmessage({ type: 'generate', config: { ...fullConfig(), pairSource: 'usage' } });
   const done = lastOfType('done');
-  assert.ok(done.warnings.some((w: string) => w.includes('No scanned combinations yet')));
+  assert.ok(done.warnings.some((w: string) => w.includes('No colour combination files loaded')));
   assert.ok(texts(sheet('Brand')).some((t) => t.startsWith('checked on ')), 'name-based pairing is used again');
 });

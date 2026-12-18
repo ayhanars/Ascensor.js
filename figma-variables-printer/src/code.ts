@@ -8,7 +8,10 @@ import { findPreviousOutputs, placeRow, renderSheet, type CollectionData, type M
 import { Resolver } from './figma/resolve';
 import { scanUsage } from './figma/scan';
 import { makeUsageContext, type UsageContext } from './figma/usage-pairs';
-import { asStore, mergePairs, summarise, USAGE_STORAGE_KEY, type UsageStore } from './lib/usage';
+import {
+  applyBackgrounds, asStore, findChoice, fromJson, mergePairs, summarise, toJson, transparentGroups, USAGE_STORAGE_KEY,
+  type BackgroundChoice, type UsageFile, type UsageStore,
+} from './lib/usage';
 
 const STORAGE_KEY = 'figma-variables-printer.config.v1';
 const LIB_PREFIX = 'lib:';
@@ -221,7 +224,7 @@ async function generate(config: Config): Promise<void> {
         const all = [...[...local.byCollection.values()].flat(), ...data.flatMap((d) => d.variables)];
         usage = makeUsageContext(mergePairs(files), summarise(store), all);
       } else {
-        warnings.push('No scanned combinations yet, so pairs were guessed from token names. Use "Scan" in the plugin on your component files to check the real combinations.');
+        warnings.push('No colour combination files loaded, so pairs were guessed from token names. Scan your library files in the "Scan library" tab, export the JSON, and load it here.');
       }
     }
 
@@ -229,7 +232,7 @@ async function generate(config: Config): Promise<void> {
     const result = await renderSheet({
       config, fileName: figma.root.name, collections: data, textStyles, effectStyles, paintStyles, resolver, warnings, progress, usage,
     });
-    if (usage?.missing.size) warnings.push(`${usage.missing.size} background variable${usage.missing.size === 1 ? '' : 's'} from the scan could not be found in this file or its libraries; their colour as scanned was used.`);
+    if (usage?.missing.size) warnings.push(`${usage.missing.size} variable${usage.missing.size === 1 ? '' : 's'} from the combination files could not be found in this file or its libraries; their colour as scanned was used.`);
 
     // Only now, with the new sheet complete, take the old one away.
     progress.setTotal(0);
@@ -268,7 +271,35 @@ async function generate(config: Config): Promise<void> {
   }
 }
 
-/** Scans layers for text / icon on background combinations and stores them for this file. */
+/** The last scan in this session, waiting to be exported. */
+let lastScan: { file: UsageFile; choices: BackgroundChoice[] } | null = null;
+
+/** Colour variables that can be chosen as background: seen in the scan, local, and from enabled libraries. */
+async function backgroundChoices(file: UsageFile): Promise<BackgroundChoice[]> {
+  const out: BackgroundChoice[] = [];
+  const seen = new Set<string>();
+  const push = (c: BackgroundChoice) => {
+    const id = c.key ? `k:${c.key}` : `n:${c.name}`;
+    if (seen.has(id) || !c.name) return;
+    seen.add(id); out.push(c);
+  };
+  for (const p of file.pairs) for (const r of p.bg) if (r.name && !r.canvas && !r.complex && (r.key || r.id)) push({ name: r.name, key: r.key, id: r.id, hex: r.hex });
+  try {
+    for (const v of await figma.variables.getLocalVariablesAsync('COLOR')) push({ name: v.name, key: v.key, id: v.id });
+  } catch { /* ignore */ }
+  try {
+    const libs = await withTimeout(figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync(), NET_TIMEOUT, 'Listing libraries');
+    for (const lib of libs) {
+      try {
+        const vars = await withTimeout(figma.teamLibrary.getVariablesInLibraryCollectionAsync(lib.key), NET_TIMEOUT, 'Listing library variables');
+        for (const v of vars) if (v.resolvedType === 'COLOR') push({ name: v.name, key: v.key });
+      } catch { /* one library failing is fine */ }
+    }
+  } catch { /* offline: local and seen backgrounds only */ }
+  return out;
+}
+
+/** Scans layers for text / icon on background combinations; the result is exported as JSON. */
 async function scan(scope: 'selection' | 'page' | 'file', componentsOnly: boolean): Promise<void> {
   if (active) return;
   const started = Date.now();
@@ -278,19 +309,16 @@ async function scan(scope: 'selection' | 'page' | 'file', componentsOnly: boolea
   active = progress;
   try {
     const { file, stats } = await scanUsage({ scope, componentsOnly }, progress, warnings);
-    const store = await readUsage();
-    if (file.pairs.length || !store.files[file.id]) store.files[file.id] = file;
-    else warnings.push('No combinations found, so the earlier scan of this file was kept.');
-    try {
-      await figma.clientStorage.setAsync(USAGE_STORAGE_KEY, store);
-    } catch (e) {
-      warnings.push(`The scan could not be saved: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    const files = summarise(store);
+    progress.setTotal(0);
+    await progress.phaseStart('Listing background variables');
+    const choices = await backgroundChoices(file);
+    lastScan = { file, choices };
     const seconds = Math.round((Date.now() - started) / 100) / 10;
     post({
-      type: 'scan-done', files, file: files.find((f) => f.id === file.id) ?? { id: file.id, name: file.name, scannedAt: file.scannedAt, scope: file.scope, layers: file.layers, pairs: file.pairs.length },
+      type: 'scan-done',
+      file: { id: file.id, name: file.name, scannedAt: file.scannedAt, scope: file.scope, layers: file.layers, pairs: file.pairs.length },
       layers: stats.layers, sightings: stats.sightings, unbound: stats.unbound, noBackground: stats.noBackground, warnings: dedupe(warnings), seconds,
+      transparent: transparentGroups(file.pairs), choices: choices.map((c) => c.name),
     });
     figma.notify(`Found ${file.pairs.length} colour combinations in ${stats.layers.toLocaleString()} layers`, { timeout: 4000 });
   } catch (e) {
@@ -305,6 +333,47 @@ async function scan(scope: 'selection' | 'page' | 'file', componentsOnly: boolea
   } finally {
     active = null;
   }
+}
+
+/** Applies the chosen backgrounds for transparent layers and hands the JSON to the panel for download. */
+function exportUsage(background: string, perComponent: Record<string, string>): void {
+  if (!lastScan) throw new Error('Scan first, then export.');
+  const { file, choices } = lastScan;
+  const resolved: { typed: string; name: string | null }[] = [];
+  const pick = (typed: string): BackgroundChoice | null => {
+    const t = typed.trim();
+    if (!t || t.toLowerCase() === 'none') return null;
+    const c = findChoice(choices, t) ?? { name: t };
+    if (!resolved.some((r) => r.typed === t)) resolved.push({ typed: t, name: c.key || c.id ? c.name : null });
+    return c;
+  };
+  const per: Record<string, string | null> = {};
+  for (const [w, v] of Object.entries(perComponent)) if (v && v.trim()) per[w] = v.trim();
+  const pairs = applyBackgrounds(file.pairs, (where) => pick(per[where] ?? background));
+  const unscored = pairs.filter((p) => p.bg.some((r) => r.canvas)).length;
+  const json = toJson({ ...file, pairs }, { default: background.trim() || null, perComponent: per });
+  const safe = file.name.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-') || 'figma-file';
+  post({ type: 'export-ready', fileName: `${safe}.colour-combinations.json`, json: JSON.stringify(json, null, 1), pairs: pairs.length, unscored, resolved });
+}
+
+/** Loads exported JSON files; they are kept with the plugin until removed. */
+async function importUsage(files: { name: string; text: string }[]): Promise<void> {
+  const store = await readUsage();
+  const errors: string[] = [];
+  for (const f of files) {
+    try {
+      const u = fromJson(JSON.parse(f.text), f.name);
+      store.files[u.id] = u;
+    } catch (e) {
+      errors.push(e instanceof SyntaxError ? `${f.name} is not valid JSON` : e instanceof Error ? e.message : String(e));
+    }
+  }
+  try {
+    await figma.clientStorage.setAsync(USAGE_STORAGE_KEY, store);
+  } catch (e) {
+    errors.push(`Could not keep the files for next time: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  post({ type: 'usage', files: summarise(store), errors });
 }
 
 async function clearUsage(id?: string): Promise<void> {
@@ -344,6 +413,8 @@ figma.ui.onmessage = async (msg: UiToMain) => {
     else if (msg.type === 'stop') { if (active) active.cancelled = true; }
     else if (msg.type === 'preview-pairs') await previewPairs(msg.id, msg.roles);
     else if (msg.type === 'scan-usage') await scan(msg.scope, msg.componentsOnly);
+    else if (msg.type === 'export-usage') exportUsage(msg.background, msg.perComponent);
+    else if (msg.type === 'import-usage') await importUsage(msg.files);
     else if (msg.type === 'clear-usage') await clearUsage(msg.id);
     else if (msg.type === 'cancel') { if (active) active.cancelled = true; figma.closePlugin(); }
   } catch (e) {

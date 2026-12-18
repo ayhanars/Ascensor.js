@@ -55,6 +55,14 @@
   .warn { background: var(--figma-color-bg-warning-tertiary, #fff6d6); border-radius: 6px; padding: 6px 8px; margin: 8px 0; max-height: 140px; overflow: auto; white-space: pre-wrap; font-size: 10px; }
   .err { background: var(--figma-color-bg-danger-tertiary, #ffe5e5); border-radius: 6px; padding: 6px 8px; margin: 8px 0; white-space: pre-wrap; font-size: 10px; }
   details summary { cursor: pointer; color: var(--figma-color-text-secondary, #666); }
+  .tabs { display: flex; gap: 0; margin: 8px 0 4px; border-bottom: 1px solid var(--figma-color-border, #e3e3e3); }
+  .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 6px 12px; font-weight: 600; color: var(--figma-color-text-secondary, #666); }
+  .tabs button.on { color: inherit; border-bottom-color: var(--figma-color-bg-brand, #0d99ff); }
+  body.tab-scan #tabPrint, body.tab-print #tabScan { display: none; }
+  body.tab-scan #generate { display: none !important; }
+  .trow { display: grid; grid-template-columns: 1fr 150px; gap: 6px; align-items: center; margin: 3px 0; }
+  .trow input { padding: 3px 6px; }
+  .ok { color: var(--figma-color-text-success, #14804a); }
   .ufile { display: flex; gap: 6px; align-items: center; }
   .ufile span { flex: 1; min-width: 0; }
   .hint { font-size: 10px; color: var(--figma-color-text-secondary, #666); margin: 2px 0 0 22px; }
@@ -63,6 +71,46 @@
 <body>
   <h1>Variables Printer</h1>
   <div class="muted" id="fileName">Reading file…</div>
+  <div class="tabs">
+    <button id="tabBtnPrint" class="on">Print variables</button>
+    <button id="tabBtnScan">Scan library</button>
+  </div>
+
+  <div id="tabScan">
+    <div class="hint" style="margin-left:0">Run this in each design library file. It finds every text and icon layer, the colour variable on it and what is painted behind it, then saves the combinations as a JSON file. Load the JSON files in the <b>Print variables</b> tab of your variables file.</div>
+    <h2>1 · Scan</h2>
+    <div class="row">
+      <select id="scanScope">
+        <option value="file">All pages</option>
+        <option value="page">This page</option>
+        <option value="selection">Selected layers</option>
+      </select>
+      <button class="fixed primary" id="scanBtn">Scan</button>
+    </div>
+    <label><input type="checkbox" id="componentsOnly" checked /> Only inside components and instances</label>
+    <div id="scanResult" class="hint" style="margin-left:0"></div>
+
+    <div id="scanStep2" style="display:none">
+      <h2>2 · Background for transparent layers</h2>
+      <div class="hint" style="margin-left:0">Some text and icons have nothing painted behind them inside their component. Choose which background they are checked on. Type a variable name; <i>none</i> leaves them unscored.</div>
+      <div class="row" style="margin-top:6px">
+        <span class="fixed muted" style="width:76px">All of them</span>
+        <input type="text" id="defaultBg" list="bgChoices" value="color-background-page" />
+      </div>
+      <div class="hint" id="defaultBgMatch" style="margin-left:82px"></div>
+      <details id="perComponentBox" style="margin-top:6px"><summary id="perComponentSummary">Choose per component</summary>
+        <div class="hint" style="margin-left:0">Leave empty to use the background above.</div>
+        <div id="perComponent"></div>
+      </details>
+      <datalist id="bgChoices"></datalist>
+
+      <h2>3 · Export</h2>
+      <button class="primary" id="exportBtn">Download JSON</button>
+      <div id="exportResult" class="hint" style="margin-left:0"></div>
+    </div>
+  </div>
+
+  <div id="tabPrint">
 
   <h2>Title</h2>
   <input type="text" id="title" placeholder="Design tokens" />
@@ -86,20 +134,15 @@
   <div class="hint" style="margin-left:0">Tick "Check accessibility" on semantic collections (it is off by default for global and primitive tokens). Every combination is scored in each mode (Light, Dark, Comdirect Light, Comdirect Dark…). Text needs 4.5:1 (3:1 when large), icons 3:1.</div>
   <div class="card" id="usageCard">
     <b>Which text / background combinations?</b>
-    <label><input type="radio" name="pairSource" value="usage" checked /> The ones used in my components (scan)</label>
+    <label><input type="radio" name="pairSource" value="usage" checked /> From colour combination files (JSON)</label>
     <label><input type="radio" name="pairSource" value="names" /> Guess from token names</label>
     <div id="usageBox">
-      <div class="hint">Open each file with components or screens, run <b>Scan</b> there, then come back to the token file and print. Scans are kept in the plugin across files.</div>
+      <div class="hint">Export them in each library file with the <b>Scan library</b> tab, then load them here. Loaded files are kept until you remove them.</div>
       <div class="row" style="margin-left:22px">
-        <select id="scanScope">
-          <option value="page">This page</option>
-          <option value="file">All pages (slower)</option>
-          <option value="selection">Selected layers</option>
-        </select>
-        <button class="fixed" id="scanBtn">Scan</button>
+        <button class="fixed" id="loadJson">Load JSON files…</button>
+        <input type="file" id="jsonInput" accept=".json,application/json" multiple style="display:none" />
       </div>
-      <label style="margin-left:22px"><input type="checkbox" id="componentsOnly" checked /> Only inside components and instances</label>
-      <div id="usageFiles" class="hint">No files scanned yet.</div>
+      <div id="usageFiles" class="hint">No files loaded.</div>
     </div>
   </div>
   <label style="margin-top:6px"><input type="checkbox" id="showApca" checked /> Also show APCA Lc next to each pair</label>
@@ -128,6 +171,8 @@
   <label><input type="checkbox" id="bindSwatches" checked /> Bind swatches to variables (stay in sync, per-mode)</label>
   <label><input type="checkbox" id="replacePrevious" checked /> Replace the previous printout on this page</label>
   <label><input type="checkbox" id="showMeta" checked /> Show descriptions and code syntax</label>
+
+  </div>
 
   <div id="warnings"></div>
   <div id="error"></div>
@@ -171,15 +216,73 @@
   function renderUsage() {
     $('usageBox').style.opacity = pairSource() === 'usage' ? '1' : '.5';
     if (!usageFiles.length) {
-      $('usageFiles').innerHTML = 'No files scanned yet. Without a scan the pairs are guessed from token names.';
+      $('usageFiles').innerHTML = 'No files loaded. Until you load one, pairs are guessed from token names.';
       return;
     }
     const total = usageFiles.reduce((n, f) => n + f.pairs, 0);
-    $('usageFiles').innerHTML = `<b>${usageFiles.length} file${usageFiles.length === 1 ? '' : 's'} scanned · ${total.toLocaleString()} combinations</b>` +
-      usageFiles.map((f) => `<div class="ufile"><span>${esc(f.name)} <span class="muted">· ${esc(f.scope)} · ${f.pairs.toLocaleString()} combinations in ${f.layers.toLocaleString()} layers · ${new Date(f.scannedAt).toLocaleDateString()}</span></span><button class="small" data-clear-usage="${esc(f.id)}" title="Forget this scan">×</button></div>`).join('') +
-      (usageFiles.length > 1 ? '<button class="small" data-clear-usage="*" style="margin-top:4px">Forget all scans</button>' : '');
+    $('usageFiles').innerHTML = `<b class="ok">${usageFiles.length} file${usageFiles.length === 1 ? '' : 's'} loaded · ${total.toLocaleString()} combinations</b>` +
+      usageFiles.map((f) => `<div class="ufile"><span>${esc(f.name)} <span class="muted">· ${esc(f.scope)} · ${f.pairs.toLocaleString()} combinations in ${f.layers.toLocaleString()} layers · ${new Date(f.scannedAt).toLocaleDateString()}</span></span><button class="small" data-clear-usage="${esc(f.id)}" title="Remove this file">×</button></div>`).join('') +
+      (usageFiles.length > 1 ? '<button class="small" data-clear-usage="*" style="margin-top:4px">Remove all</button>' : '');
   }
   document.querySelectorAll('input[name=pairSource]').forEach((el) => { el.onchange = renderUsage; });
+  $('loadJson').onclick = () => $('jsonInput').click();
+  $('jsonInput').onchange = async () => {
+    const list = Array.from($('jsonInput').files || []);
+    $('jsonInput').value = '';
+    if (!list.length) return;
+    const files = await Promise.all(list.map((f) => f.text().then((text) => ({ name: f.name, text }))));
+    $('usageFiles').innerHTML = 'Loading…';
+    send({ type: 'import-usage', files });
+  };
+
+  // ---- tabs ---------------------------------------------------------------------------------
+  function setTab(t) {
+    document.body.classList.toggle('tab-scan', t === 'scan');
+    document.body.classList.toggle('tab-print', t !== 'scan');
+    $('tabBtnScan').classList.toggle('on', t === 'scan');
+    $('tabBtnPrint').classList.toggle('on', t !== 'scan');
+  }
+  $('tabBtnPrint').onclick = () => setTab('print');
+  $('tabBtnScan').onclick = () => setTab('scan');
+  setTab('print');
+
+  // ---- scan library: transparent layers and export ----------------------------------------
+  let scanChoices = [];
+  function norm(n) {
+    return String(n).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
+      .map((w) => (w === 'colour' || w === 'colors' || w === 'colours' ? 'color' : w === 'bg' || w === 'backgrounds' ? 'background' : w)).join('');
+  }
+  function matchChoice(typed) {
+    const t = norm(typed); if (!t) return null;
+    return scanChoices.find((c) => norm(c) === t) || scanChoices.find((c) => norm(c).endsWith(t) || t.endsWith(norm(c))) || scanChoices.find((c) => norm(c).includes(t)) || null;
+  }
+  function describeChoice(typed) {
+    const v = (typed || '').trim();
+    if (!v || v.toLowerCase() === 'none') return '<span class="muted">left unscored</span>';
+    const m = matchChoice(v);
+    return m ? `<span class="ok">→ ${esc(m)}</span>` : '<span class="stall">no variable with this name found; kept as typed</span>';
+  }
+  function updateDefaultMatch() { $('defaultBgMatch').innerHTML = describeChoice($('defaultBg').value); }
+  $('defaultBg').oninput = updateDefaultMatch;
+  function perComponentValues() {
+    const out = {};
+    document.querySelectorAll('input[data-where]').forEach((el) => { if (el.value.trim()) out[el.dataset.where] = el.value.trim(); });
+    return out;
+  }
+  $('exportBtn').onclick = () => {
+    $('exportBtn').disabled = true;
+    $('exportResult').textContent = 'Preparing…';
+    send({ type: 'export-usage', background: $('defaultBg').value, perComponent: perComponentValues() });
+  };
+  function download(fileName, text) {
+    const blob = new Blob([text], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fileName;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
   $('usageFiles').addEventListener('click', (e) => {
     const id = e.target.dataset && e.target.dataset.clearUsage;
     if (!id) return;
@@ -381,6 +484,7 @@
     $('stop').style.display = 'none';
     $('generate').style.display = ''; $('generate').disabled = false;
     $('scanBtn').disabled = false;
+    $('exportBtn').disabled = false;
   }
   $('scanBtn').onclick = () => {
     startRun('scan');
@@ -417,6 +521,7 @@
   window.onmessage = (e) => {
     const msg = e.data.pluginMessage; if (!msg) return;
     if (msg.type === 'ready') {
+      if (!msg.collections.length) setTab('scan');
       collections = msg.collections; saved = msg.savedConfig;
       defaultRoles = msg.defaultRoles; setRoles(defaultRoles); fallbackBrand = msg.defaultFallbackBrand;
       $('fileName').textContent = `${msg.fileName} · ${collections.length} collection${collections.length === 1 ? '' : 's'} · ${msg.styles.text} text / ${msg.styles.effect} effect / ${msg.styles.paint} colour styles`;
@@ -428,18 +533,35 @@
       $('generate').disabled = false; $('status').textContent = 'Ready';
     } else if (msg.type === 'usage') {
       usageFiles = msg.files; renderUsage();
+      if (msg.errors && msg.errors.length) $('warnings').innerHTML = `<div class="warn">${msg.errors.map(esc).join('\n')}</div>`;
+      else $('warnings').innerHTML = '';
     } else if (msg.type === 'scan-done') {
-      usageFiles = msg.files; renderUsage();
       setBar(100);
       $('phase').textContent = 'Scan done';
       $('detail').textContent = `${msg.file.pairs.toLocaleString()} combinations in ${msg.layers.toLocaleString()} layers · ${msg.seconds} s`;
-      endRun(`Scan done · ${msg.file.pairs} combinations · ${msg.sightings} coloured layers · ${msg.unbound} without a variable · ${msg.noBackground} straight on the canvas`, true);
+      endRun(`Scan done · ${msg.file.pairs} combinations · ${msg.sightings} coloured layers · ${msg.unbound} without a variable · ${msg.noBackground} transparent`, true);
+      const t = msg.transparent;
+      $('scanResult').innerHTML = `<b class="ok">${msg.file.pairs.toLocaleString()} colour combinations</b> in ${msg.layers.toLocaleString()} text and icon layers (${esc(msg.file.scope)}).` +
+        (msg.unbound ? `<br>${msg.unbound.toLocaleString()} layers use a colour without a variable and were skipped.` : '') +
+        (t.length ? `<br>${msg.noBackground.toLocaleString()} transparent layers in ${t.length} component${t.length === 1 ? '' : 's'}: choose their background below.` : '');
+      scanChoices = msg.choices || [];
+      $('bgChoices').innerHTML = scanChoices.map((c) => `<option value="${esc(c)}"></option>`).join('');
+      $('perComponent').innerHTML = t.map((g) => `<div class="trow"><span>${esc(g.where || '(outside components)')} <span class="muted">· ${g.layers} layer${g.layers === 1 ? '' : 's'}</span></span><input type="text" list="bgChoices" data-where="${esc(g.where)}" placeholder="same as above" /></div>`).join('');
+      $('perComponentSummary').textContent = t.length ? `Choose per component (${t.length})` : 'No transparent layers';
+      $('perComponentBox').style.display = t.length ? '' : 'none';
+      $('scanStep2').style.display = msg.file.pairs ? '' : 'none';
+      $('exportResult').textContent = '';
+      updateDefaultMatch();
       const notes = [...msg.warnings];
-      if (msg.unbound) notes.push(`${msg.unbound} text / icon colours have no variable bound and were skipped.`);
-      if (msg.noBackground) notes.push(`${msg.noBackground} layers have nothing painted behind them (straight on the canvas); they are listed but not scored.`);
       if (!msg.file.pairs) notes.push('No combinations found. Try "All pages", or untick "Only inside components and instances".');
       if (notes.length) $('warnings').innerHTML = `<div class="warn">${notes.map(esc).join('\n')}</div>`;
-      const radio = document.querySelector('input[name=pairSource][value=usage]'); if (radio && msg.file.pairs) { radio.checked = true; renderUsage(); }
+    } else if (msg.type === 'export-ready') {
+      $('exportBtn').disabled = false;
+      download(msg.fileName, msg.json);
+      const unknown = msg.resolved.filter((r) => !r.name).map((r) => r.typed);
+      $('exportResult').innerHTML = `<span class="ok">Saved ${esc(msg.fileName)}</span> · ${msg.pairs.toLocaleString()} combinations${msg.unscored ? ` · ${msg.unscored} left unscored` : ''}` +
+        (unknown.length ? `<br><span class="stall">Not found as variables: ${unknown.map(esc).join(', ')}. They are matched by name in the variables file.</span>` : '') +
+        '<br>If no download started, check your browser or Figma download settings.';
     } else if (msg.type === 'pairs') {
       renderPreview(msg);
     } else if (msg.type === 'libraries') {

@@ -148,7 +148,7 @@ async function scanNode(
   if (!fgs.length) return;
 
   const bg = await resolveRefs(ctx.backgrounds, varInfo);
-  if (bg.length === 1 && bg[0].canvas) stats.noBackground++;
+  if (bg.some((r) => r.canvas)) stats.noBackground++;
   for (const f of fgs) {
     const id = f.paint.boundVariables?.color?.id;
     if (!id) { stats.unbound++; continue; }
@@ -208,9 +208,11 @@ function context(node: AnyNode, canvas: UsageRef): { backgrounds: RawRef[]; wher
     child = parent;
     parent = parent.parent;
   }
-  if (!opaque) backgrounds.push({ paint: null, opacity: 1, canvas });
+  const where = outerComponent ?? outerInstance ?? topFrame ?? '';
+  // transparent: nothing painted behind the layer; kept per component so a background can be chosen for it
+  if (!opaque) backgrounds.push({ paint: null, opacity: 1, canvas: { ...canvas, in: where } });
   const inComponent = !!(outerComponent || outerInstance) || COMPONENTISH.has(node.type);
-  return { backgrounds, where: outerComponent ?? outerInstance ?? topFrame ?? '', inComponent };
+  return { backgrounds, where, inComponent };
 }
 
 function covers(outer: Rect | null, inner: Rect): boolean {

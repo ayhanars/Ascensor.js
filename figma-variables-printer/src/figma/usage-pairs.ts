@@ -82,14 +82,14 @@ export async function backgroundColor(ctx: UsageContext, resolver: Resolver, sta
   return base;
 }
 
-/** True when nothing was found behind the layer except the page canvas. */
-export const onCanvasOnly = (p: UsagePair) => p.bg.length === 1 && !!p.bg[0].canvas;
+/** Transparent layers whose background was not chosen when exporting: not scored. */
+export const onCanvasOnly = (p: UsagePair) => p.bg.some((r) => r.canvas);
 export const onComplex = (p: UsagePair) => p.bg.some((r) => r.complex);
 
 export function refLabel(ref: UsageRef): string {
   if (ref.canvas) return 'page canvas';
   if (ref.complex) return 'image / gradient';
-  if (ref.name) return splitPath(ref.name).leaf;
+  if (ref.name) return `${splitPath(ref.name).leaf}${ref.assumed ? ' (assumed)' : ''}`;
   return `${ref.hex}${ref.a < 0.995 ? ` ${Math.round(ref.a * 100)}%` : ''} (no variable)`;
 }
 
