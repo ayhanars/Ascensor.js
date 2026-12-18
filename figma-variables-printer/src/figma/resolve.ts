@@ -132,7 +132,12 @@ export class Resolver {
 
   /** Mode to read `target` in, given the mode the `owner` variable is being read in. */
   private async modeFor(target: Variable, owner: Variable, modeId: string, modeName: string): Promise<string> {
-    if (target.variableCollectionId === owner.variableCollectionId) return modeId;
+    return this.modeIn(target, owner.variableCollectionId, modeId, modeName);
+  }
+
+  /** Mode to read `target` in while showing mode `modeId` / `modeName` of collection `collectionId`. */
+  async modeIn(target: Variable, collectionId: string, modeId: string, modeName: string): Promise<string> {
+    if (target.variableCollectionId === collectionId) return modeId;
     const col = await this.getCollection(target.variableCollectionId);
     if (!col) return modeId;
     const byName = col.modes.find((m) => m.name.toLowerCase() === modeName.toLowerCase());

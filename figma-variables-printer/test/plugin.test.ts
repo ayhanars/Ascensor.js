@@ -322,3 +322,119 @@ test('cancel closes the plugin', async () => {
   await onmessage({ type: 'cancel' });
   assert.equal(state.closed, true);
 });
+
+// ---------------------------------------------------------------------------
+// Combinations found in real layers
+// ---------------------------------------------------------------------------
+const paint = (hexOrVar: string) => {
+  if (hexOrVar.startsWith('#')) {
+    const h = hexOrVar.slice(1);
+    return { type: 'SOLID', color: { r: parseInt(h.slice(0, 2), 16) / 255, g: parseInt(h.slice(2, 4), 16) / 255, b: parseInt(h.slice(4, 6), 16) / 255 }, opacity: 1, visible: true };
+  }
+  return { type: 'SOLID', color: { r: 0.5, g: 0.5, b: 0.5 }, opacity: 1, visible: true, boundVariables: { color: { type: 'VARIABLE_ALIAS', id: `VariableID:${hexOrVar}` } } };
+};
+function node(type: string, name: string, parent: FakeNode, opts: { fill?: string; x?: number; y?: number; w?: number; h?: number; size?: number; bold?: boolean; visible?: boolean } = {}): FakeNode {
+  const n = type === 'TEXT' ? figma.createText() : new FakeNode(type, state);
+  n.name = name;
+  n.x = opts.x ?? 0; n.y = opts.y ?? 0;
+  n.resize(opts.w ?? 100, opts.h ?? 20);
+  n.fills = opts.fill ? [paint(opts.fill)] : [];
+  if (opts.visible === false) n.visible = false;
+  if (type === 'TEXT') {
+    (n as any).fontSize = opts.size ?? 14;
+    if (opts.bold) (n as any)._font = { family: 'Inter', style: 'Bold' };
+  }
+  parent.appendChild(n);
+  return n;
+}
+let componentsPage: FakeNode[] = [];
+function buildComponents(): void {
+  const set = node('COMPONENT_SET', 'Button', page, { x: 5000, y: 0, w: 300, h: 100 });
+  const primary = node('COMPONENT', 'Type=Primary', set, { fill: 'bgbrand', w: 120, h: 40 });
+  node('TEXT', 'Label', primary, { fill: 'onbrand', x: 10, y: 10, w: 60, h: 16, size: 14 });
+  node('VECTOR', 'Icon', primary, { fill: 'icononbrand', x: 90, y: 12, w: 16, h: 16 });
+  const card = node('COMPONENT', 'Card', page, { fill: 'bgpage', x: 5400, y: 0, w: 300, h: 200 });
+  node('TEXT', 'Title', card, { fill: 'textdef', x: 16, y: 16, w: 200, h: 30, size: 24, bold: true });
+  node('TEXT', 'Body', card, { fill: 'textdef', x: 16, y: 60, w: 200, h: 20, size: 14 });
+  node('TEXT', 'Meta', card, { fill: 'textmuted', x: 16, y: 90, w: 200, h: 20, size: 14 });
+  node('TEXT', 'Hidden', card, { fill: 'textdis', x: 16, y: 120, visible: false });
+  node('VECTOR', 'Chevron', card, { fill: 'icondef', x: 260, y: 16, w: 16, h: 16 });
+  node('VECTOR', 'Illustration', card, { fill: 'bgbrand', x: 0, y: 0, w: 200, h: 200 }); // artwork, not an icon
+  const tip = node('COMPONENT', 'Tooltip', page, { x: 5800, y: 0, w: 200, h: 40 });
+  node('RECTANGLE', 'Bubble', tip, { fill: '#333333', w: 200, h: 40 });
+  node('TEXT', 'Tip', tip, { fill: 'tooltip', x: 8, y: 8, w: 150, h: 16, size: 12 });
+  const link = node('COMPONENT', 'Link', page, { x: 6100, y: 0, w: 100, h: 20 });
+  node('TEXT', 'Link text', link, { fill: 'onprimary', w: 80, h: 16 });
+  const loose = node('TEXT', 'Loose text', page, { fill: 'textdis', x: 6400, y: 0 });
+  componentsPage = [set, card, tip, link, loose];
+}
+const cellOf = (root: FakeNode, name: string) => root.findAll((n) => n.name === name)[0];
+const pairRows = (c: FakeNode) => c.findAll((n) => n.type === 'FRAME' && n.name.startsWith('on ')).map((n) => n.name.slice(3));
+
+test('scan finds the combinations used in components and remembers them', async () => {
+  buildComponents();
+  state.posted.length = 0;
+  await onmessage({ type: 'scan-usage', scope: 'page', componentsOnly: true });
+  assert.equal(lastOfType('error'), undefined, lastOfType('error')?.message);
+  const done = lastOfType('scan-done');
+  assert.ok(done, 'scan finished');
+  assert.ok(state.posted.some((m) => m.type === 'progress' && m.phase === 'Reading colours'));
+  assert.equal(done.file.pairs, 7, 'button text + icon, card default/muted text + icon, tooltip, link');
+  assert.equal(done.files.length, 1);
+  assert.equal(done.noBackground, 1, 'the link text sits straight on the canvas');
+  const stored = state.storage['variables-printer-usage-v1'] as any;
+  const pairs = Object.values(stored.files as Record<string, any>)[0].pairs as any[];
+  const byFg = (id: string) => pairs.filter((p) => p.fg.id === `VariableID:${id}`);
+  assert.equal(byFg('textdis').length, 0, 'hidden layers and layers outside components are skipped');
+  const def = byFg('textdef');
+  assert.equal(def.length, 1);
+  assert.equal(def[0].count, 2);
+  assert.equal(def[0].minSize, 14);
+  assert.equal(def[0].allLarge, false, 'one use is 14 px, so the 4.5:1 rule applies');
+  assert.equal(def[0].bg[0].key, 'key-bgpage');
+  assert.deepEqual(def[0].where, ['Card']);
+  assert.equal(byFg('onbrand')[0].where[0], 'Button', 'named after the component set');
+  assert.equal(byFg('tooltip')[0].bg[0].hex, '#333333', 'shape underneath the text counts as its background');
+  assert.equal(byFg('tooltip')[0].bg[0].key, undefined);
+  assert.ok(byFg('onprimary')[0].bg[0].canvas);
+  assert.equal(pairs.filter((p) => p.bg.some((b: any) => b.key === 'key-bgbrand') && p.fg.id === 'VariableID:bgbrand').length, 0, 'large artwork is not an icon');
+});
+
+test('printing scores only the combinations found, in every mode', async () => {
+  state.posted.length = 0;
+  await onmessage({ type: 'generate', config: { ...fullConfig(), pairSource: 'usage' } });
+  assert.equal(lastOfType('error'), undefined, lastOfType('error')?.message);
+  const done = lastOfType('done');
+  assert.ok(!done.warnings.some((w: string) => w.includes('No scanned combinations yet')), done.warnings.join('\n'));
+  const brand = sheet('Brand');
+  const all = texts(brand);
+  assert.ok(all.some((t) => t.startsWith('Accessibility (combinations found in 1 scanned file)')), all.filter((t) => t.startsWith('Accessibility')).join('|'));
+  for (const mode of ['Commerzbank', 'comdirect']) {
+    assert.deepEqual(pairRows(cellOf(brand, `colour/text/default · ${mode}`)), ['page'], 'default text is only checked on the page background it is used on');
+    assert.deepEqual(pairRows(cellOf(brand, `colour/text/on-brand · ${mode}`)), ['brand']);
+    assert.deepEqual(pairRows(cellOf(brand, `colour/icon/default · ${mode}`)), ['page']);
+    assert.deepEqual(pairRows(cellOf(brand, `colour/text/tooltip · ${mode}`)), ['#333333 (no variable)']);
+  }
+  const muted = texts(cellOf(brand, 'colour/text/muted · Commerzbank'));
+  assert.ok(muted.includes('3.54 · Fail'), `14 px text needs 4.5:1: ${muted.join('|')}`);
+  assert.ok(muted.includes('text 14 px · Card'));
+  assert.ok(texts(cellOf(brand, 'colour/text/default')).includes('Found 2× · text on 1 background'));
+  assert.ok(all.some((t) => t.includes('not found in any scanned layer')));
+  assert.ok(all.some((t) => t.startsWith('colour/text/disabled')), 'disabled text is listed as not found');
+  assert.ok(all.some((t) => t.includes('only found straight on the canvas')));
+  assert.ok(all.some((t) => t.startsWith('colour/brand/on-primary  ·  Link')));
+  assert.ok(texts(cellOf(brand, 'colour/text/disabled')).includes('Text · not found in the scanned files'));
+  // primitives stay unscored
+  assert.ok(!texts(sheet('Primitives')).some((t) => / · (Pass|Fail|AA)/.test(t)));
+});
+
+test('scans can be forgotten; printing then falls back to token names', async () => {
+  for (const n of componentsPage) n.remove();
+  state.posted.length = 0;
+  await onmessage({ type: 'clear-usage' });
+  assert.deepEqual(lastOfType('usage').files, []);
+  await onmessage({ type: 'generate', config: { ...fullConfig(), pairSource: 'usage' } });
+  const done = lastOfType('done');
+  assert.ok(done.warnings.some((w: string) => w.includes('No scanned combinations yet')));
+  assert.ok(texts(sheet('Brand')).some((t) => t.startsWith('checked on ')), 'name-based pairing is used again');
+});

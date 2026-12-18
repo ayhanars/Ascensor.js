@@ -1,0 +1,252 @@
+// Finds the colour combinations that are really used: text and icon layers and what is behind them.
+import { isLargeText, toHex, type RGBA01 } from '../lib/color';
+import { addSighting, MAX_PAIRS_PER_FILE, type UsageFile, type UsagePair, type UsageRef } from '../lib/usage';
+import type { Progress } from './progress';
+import { PLUGIN_DATA_KEY } from './render';
+
+export type ScanScope = 'selection' | 'page' | 'file';
+
+export interface ScanOptions {
+  scope: ScanScope;
+  /** only layers inside components, component sets and instances */
+  componentsOnly: boolean;
+}
+
+const ICON_TYPES = ['VECTOR', 'BOOLEAN_OPERATION', 'STAR', 'POLYGON', 'ELLIPSE', 'LINE'] as const;
+const FG_TYPES = ['TEXT', ...ICON_TYPES] as const;
+const FG_TYPE_SET = new Set<string>(FG_TYPES);
+/** shapes larger than this are artwork or backgrounds, not icons */
+const MAX_ICON_SIZE = 64;
+const COMPONENTISH = new Set(['COMPONENT', 'COMPONENT_SET', 'INSTANCE']);
+
+type AnyNode = SceneNode & {
+  fills?: ReadonlyArray<Paint> | PluginAPI['mixed'];
+  strokes?: ReadonlyArray<Paint>;
+  children?: ReadonlyArray<SceneNode>;
+  opacity?: number;
+};
+
+export interface ScanStats {
+  layers: number;
+  sightings: number;
+  unbound: number;
+  noBackground: number;
+}
+
+/** Scans and returns one file's usage record. */
+export async function scanUsage(opts: ScanOptions, progress: Progress, warnings: string[]): Promise<{ file: UsageFile; stats: ScanStats }> {
+  const pairs = new Map<string, UsagePair>();
+  const stats: ScanStats = { layers: 0, sightings: 0, unbound: 0, noBackground: 0 };
+  const vars = new Map<string, Promise<{ key?: string; name?: string }>>();
+  const varInfo = (id: string) => {
+    let p = vars.get(id);
+    if (!p) {
+      p = figma.variables.getVariableByIdAsync(id).then((v) => (v ? { key: v.key, name: v.name } : {}), () => ({}));
+      vars.set(id, p);
+    }
+    return p;
+  };
+
+  await progress.phaseStart('Finding layers', scopeLabel(opts.scope));
+  const pages: PageNode[] = opts.scope === 'file' ? [...figma.root.children] : [figma.currentPage];
+  const batches: { page: PageNode; nodes: SceneNode[] }[] = [];
+  for (const page of pages) {
+    if (opts.scope === 'file') {
+      await progress.phaseStart('Finding layers', `Loading page "${page.name}"`);
+      try { await page.loadAsync(); } catch (e) { warnings.push(`Page "${page.name}" could not be loaded: ${e instanceof Error ? e.message : String(e)}`); continue; }
+    }
+    let nodes: SceneNode[];
+    if (opts.scope === 'selection') {
+      nodes = [];
+      for (const n of page.selection) {
+        if (FG_TYPE_SET.has(n.type)) nodes.push(n);
+        if ('findAllWithCriteria' in n) nodes.push(...(n as ChildrenMixin).findAllWithCriteria({ types: [...FG_TYPES] }));
+      }
+    } else {
+      nodes = page.findAllWithCriteria({ types: [...FG_TYPES] });
+    }
+    batches.push({ page, nodes });
+  }
+  const total = batches.reduce((n, b) => n + b.nodes.length, 0);
+  if (opts.scope === 'selection' && !total) warnings.push('Nothing selected: select components or frames to scan, or scan the page.');
+  progress.setTotal(total);
+  await progress.phaseStart('Reading colours', `${total.toLocaleString()} text and vector layers`);
+
+  let truncated = false;
+  let i = 0;
+  for (const { page, nodes } of batches) {
+    const canvas = canvasRef(page);
+    for (const node of nodes) {
+      i++;
+      try {
+        await scanNode(node as AnyNode, canvas, opts, pairs, stats, varInfo);
+      } catch (e) {
+        // one odd layer must not stop the scan
+        if (stats.layers < 3) warnings.push(`Layer "${node.name}" skipped: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      if (pairs.size >= MAX_PAIRS_PER_FILE) { truncated = true; break; }
+      await progress.step(1, `${i.toLocaleString()} / ${total.toLocaleString()} · ${pairs.size} combinations`);
+    }
+    if (truncated) break;
+  }
+  if (truncated) warnings.push(`Stopped at ${MAX_PAIRS_PER_FILE} combinations; scan pages one at a time for the rest.`);
+
+  const file: UsageFile = {
+    id: fileId(),
+    name: figma.root.name,
+    scannedAt: new Date().toISOString(),
+    scope: `${scopeLabel(opts.scope)}${opts.componentsOnly ? ' · components only' : ''}`,
+    layers: stats.layers,
+    pairs: [...pairs.values()],
+    truncated: truncated || undefined,
+  };
+  return { file, stats };
+}
+
+export function fileId(): string {
+  const key = (figma as { fileKey?: string }).fileKey;
+  return key ? `file:${key}` : `name:${figma.root.name}`;
+}
+
+function scopeLabel(s: ScanScope): string {
+  return s === 'selection' ? 'Selection' : s === 'page' ? `Page "${figma.currentPage.name}"` : 'All pages';
+}
+
+async function scanNode(
+  node: AnyNode, canvas: UsageRef, opts: ScanOptions, pairs: Map<string, UsagePair>, stats: ScanStats,
+  varInfo: (id: string) => Promise<{ key?: string; name?: string }>,
+): Promise<void> {
+  if (!node.visible) return;
+  const isText = node.type === 'TEXT';
+  if (!isText && (node.width > MAX_ICON_SIZE || node.height > MAX_ICON_SIZE)) return;
+
+  // Walk up once: visibility, where it lives, and the background stack.
+  const ctx = context(node, canvas);
+  if (!ctx) return; // hidden ancestor
+  if (opts.componentsOnly && !ctx.inComponent) return;
+  stats.layers++;
+
+  const fgs: { paint: SolidPaint; size?: number; large?: boolean }[] = [];
+  if (isText) {
+    const t = node as unknown as TextNode;
+    if (t.fills === figma.mixed || t.fontSize === figma.mixed || t.fontWeight === figma.mixed) {
+      for (const seg of t.getStyledTextSegments(['fills', 'fontSize', 'fontWeight'])) {
+        const p = topSolid(seg.fills);
+        if (p) fgs.push({ paint: p, size: seg.fontSize, large: isLargeText(seg.fontSize, seg.fontWeight >= 700) });
+      }
+    } else {
+      const p = topSolid(t.fills as ReadonlyArray<Paint>);
+      const size = t.fontSize as number;
+      if (p) fgs.push({ paint: p, size, large: isLargeText(size, (t.fontWeight as number) >= 700) });
+    }
+  } else {
+    const f = node.fills !== figma.mixed ? topSolid(node.fills) : null;
+    const s = node.strokes && node.strokes.length ? topSolid(node.strokes) : null;
+    if (f) fgs.push({ paint: f });
+    if (s && (!f || s.boundVariables?.color?.id !== f.boundVariables?.color?.id)) fgs.push({ paint: s });
+  }
+  if (!fgs.length) return;
+
+  const bg = await resolveRefs(ctx.backgrounds, varInfo);
+  if (bg.length === 1 && bg[0].canvas) stats.noBackground++;
+  for (const f of fgs) {
+    const id = f.paint.boundVariables?.color?.id;
+    if (!id) { stats.unbound++; continue; }
+    const info = await varInfo(id);
+    const fg: UsageRef = { id, key: info.key, name: info.name, hex: hexOf(f.paint), a: (f.paint.opacity ?? 1) * (node.opacity ?? 1) };
+    addSighting(pairs, isText ? 'text' : 'icon', fg, bg, ctx.where, isText && f.size !== undefined ? { size: f.size, large: !!f.large } : undefined);
+    stats.sightings++;
+  }
+}
+
+interface RawRef { paint: SolidPaint | null; opacity: number; canvas?: UsageRef }
+
+/** Background stack (nearest first, until opaque), where the layer lives, and if it is shown at all. */
+function context(node: AnyNode, canvas: UsageRef): { backgrounds: RawRef[]; where: string; inComponent: boolean } | null {
+  const box = node.absoluteBoundingBox;
+  const backgrounds: RawRef[] = [];
+  let opaque = false;
+  let outerComponent: string | null = null;
+  let outerInstance: string | null = null;
+  let topFrame: string | null = null;
+  const push = (n: AnyNode): void => {
+    if (opaque) return;
+    const fills = n.fills;
+    if (!fills || fills === figma.mixed) return;
+    const visible = fills.filter((p) => p.visible !== false && (p.opacity ?? 1) > 0);
+    if (!visible.length) return;
+    const top = visible[visible.length - 1];
+    const layerOpacity = n.opacity ?? 1;
+    if (top.type !== 'SOLID') { backgrounds.push({ paint: null, opacity: 1 }); opaque = true; return; }
+    const a = (top.opacity ?? 1) * layerOpacity;
+    backgrounds.push({ paint: top, opacity: layerOpacity });
+    if (a >= 0.999) opaque = true;
+  };
+
+  let child: BaseNode = node;
+  let parent = node.parent;
+  while (parent && parent.type !== 'PAGE' && parent.type !== 'DOCUMENT') {
+    const p = parent as unknown as AnyNode;
+    if (p.visible === false) return null;
+    // shapes painted underneath the layer, inside the same parent
+    if (!opaque && p.children && box) {
+      const idx = p.children.indexOf(child as SceneNode);
+      for (let k = idx - 1; k >= 0 && !opaque; k--) {
+        const s = p.children[k] as AnyNode;
+        if (!s.visible || s.type === 'TEXT') continue;
+        if (!covers(s.absoluteBoundingBox, box)) continue;
+        push(s);
+      }
+    }
+    push(p);
+    if (p.type === 'COMPONENT_SET' || (p.type === 'COMPONENT' && p.parent?.type !== 'COMPONENT_SET')) outerComponent = p.name;
+    else if (p.type === 'INSTANCE') outerInstance = p.name;
+    if (p.parent?.type === 'PAGE') {
+      if (p.getPluginData(PLUGIN_DATA_KEY) === '1') return null; // our own printout
+      topFrame = p.name;
+    }
+    child = parent;
+    parent = parent.parent;
+  }
+  if (!opaque) backgrounds.push({ paint: null, opacity: 1, canvas });
+  const inComponent = !!(outerComponent || outerInstance) || COMPONENTISH.has(node.type);
+  return { backgrounds, where: outerComponent ?? outerInstance ?? topFrame ?? '', inComponent };
+}
+
+function covers(outer: Rect | null, inner: Rect): boolean {
+  if (!outer) return false;
+  const e = 0.5;
+  return outer.x <= inner.x + e && outer.y <= inner.y + e && outer.x + outer.width >= inner.x + inner.width - e && outer.y + outer.height >= inner.y + inner.height - e;
+}
+
+async function resolveRefs(raw: RawRef[], varInfo: (id: string) => Promise<{ key?: string; name?: string }>): Promise<UsageRef[]> {
+  const out: UsageRef[] = [];
+  for (const r of raw) {
+    if (r.canvas) { out.push(r.canvas); continue; }
+    if (!r.paint) { out.push({ hex: '#000000', a: 1, complex: true }); continue; }
+    const id = r.paint.boundVariables?.color?.id;
+    const ref: UsageRef = { hex: hexOf(r.paint), a: (r.paint.opacity ?? 1) * r.opacity };
+    if (id) { const info = await varInfo(id); ref.id = id; if (info.key) ref.key = info.key; if (info.name) ref.name = info.name; }
+    out.push(ref);
+  }
+  return out;
+}
+
+function topSolid(paints: ReadonlyArray<Paint> | undefined): SolidPaint | null {
+  if (!paints) return null;
+  for (let k = paints.length - 1; k >= 0; k--) {
+    const p = paints[k];
+    if (p.visible === false || (p.opacity ?? 1) === 0) continue;
+    return p.type === 'SOLID' ? p : null;
+  }
+  return null;
+}
+
+function hexOf(p: SolidPaint): string {
+  return toHex({ r: p.color.r, g: p.color.g, b: p.color.b, a: 1 } as RGBA01);
+}
+
+function canvasRef(page: PageNode): UsageRef {
+  const b = page.backgrounds?.find((p): p is SolidPaint => p.type === 'SOLID' && p.visible !== false);
+  return { hex: b ? hexOf(b) : '#FFFFFF', a: 1, canvas: true, name: 'page canvas' };
+}

@@ -79,6 +79,14 @@ export class FakeNode {
     if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1);
     this.parent = null; this.removed = true;
   }
+  get absoluteBoundingBox() {
+    let x = this.x, y = this.y;
+    for (let n = this.parent; n && n.type !== 'PAGE'; n = n.parent) { x += n.x; y += n.y; }
+    return { x, y, width: this.width, height: this.height };
+  }
+  findAllWithCriteria(c: { types: string[] }): FakeNode[] {
+    return this.findAll((n) => c.types.includes(n.type));
+  }
   findAll(fn?: (n: FakeNode) => boolean): FakeNode[] {
     const out: FakeNode[] = [];
     const walk = (n: FakeNode) => { for (const c of n.children) { if (!fn || fn(c)) out.push(c); walk(c); } };
@@ -200,6 +208,8 @@ export function installFakeFigma(doc: FakeDoc): FakeState {
   (globalThis as any).__fakeStyles = { text: doc.textStyles, effect: doc.effectStyles };
   const page = new FakeNode('PAGE', state);
   page.name = 'Page 1';
+  (page as any).backgrounds = [{ type: 'SOLID', color: { r: 0.96, g: 0.96, b: 0.96 }, visible: true }];
+  (page as any).loadAsync = async () => {};
   const existing = new FakeNode('FRAME', state);
   existing.name = 'Existing design'; existing.x = 0; existing.y = 0; existing.resize(800, 600);
   page.appendChild(existing);
@@ -214,7 +224,8 @@ export function installFakeFigma(doc: FakeDoc): FakeState {
   }
 
   const figma: any = {
-    root: { name: doc.fileName ?? 'Test file' },
+    root: { name: doc.fileName ?? 'Test file', children: [page] },
+    mixed: Symbol('mixed'),
     currentPage: Object.assign(page, { selection: [] as FakeNode[] }),
     viewport: { scrollAndZoomIntoView: (nodes: FakeNode[]) => { if (!nodes.length) throw new Error('empty'); } },
     ui: { postMessage: (m: any) => state.posted.push(m), onmessage: null as any },

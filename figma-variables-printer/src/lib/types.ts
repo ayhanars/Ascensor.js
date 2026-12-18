@@ -1,5 +1,6 @@
 import type { BrandSpec } from './classify';
 import type { RolePatterns } from './roles';
+import type { UsageFileSummary } from './usage';
 
 /** Message payloads shared between the plugin main thread and the UI iframe. */
 
@@ -61,6 +62,12 @@ export interface Config {
   };
   /** how colour tokens are recognised as text, icon or background (regex per name word) */
   roles: RolePatterns;
+  /**
+   * where the text / icon on background pairs come from:
+   * 'usage' = combinations found by scanning layers (falls back to names when nothing is scanned),
+   * 'names' = guessed from token names
+   */
+  pairSource?: 'usage' | 'names';
   matrix: {
     max: number; // max rows/cols per axis
   };
@@ -81,7 +88,11 @@ export type UiToMain =
   /** close the plugin */
   | { type: 'cancel' }
   /** show how a local collection's text/icon colours would be paired */
-  | { type: 'preview-pairs'; id: string; roles: RolePatterns };
+  | { type: 'preview-pairs'; id: string; roles: RolePatterns }
+  /** find the colour combinations used in layers and remember them for printing */
+  | { type: 'scan-usage'; scope: 'selection' | 'page' | 'file'; componentsOnly: boolean }
+  /** forget scanned combinations: one file, or all when id is omitted */
+  | { type: 'clear-usage'; id?: string };
 
 export interface PairPreviewItem {
   name: string;
@@ -105,7 +116,9 @@ export interface ProgressPayload {
 }
 
 export type MainToUi =
-  | { type: 'ready'; fileName: string; collections: CollectionSummary[]; styles: StyleCounts; savedConfig: Partial<Config> | null; defaultRoles: RolePatterns; defaultFallbackBrand: string }
+  | { type: 'ready'; fileName: string; collections: CollectionSummary[]; styles: StyleCounts; savedConfig: Partial<Config> | null; defaultRoles: RolePatterns; defaultFallbackBrand: string; usage: UsageFileSummary[] }
+  | { type: 'usage'; files: UsageFileSummary[] }
+  | { type: 'scan-done'; files: UsageFileSummary[]; file: UsageFileSummary; layers: number; sightings: number; unbound: number; noBackground: number; warnings: string[]; seconds: number }
   | { type: 'libraries'; collections: CollectionSummary[]; error?: string }
   | ({ type: 'progress' } & ProgressPayload)
   | { type: 'done'; nodeCount: number; frameCount: number; warnings: string[]; seconds: number; failures: number; checks: number }

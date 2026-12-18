@@ -6,12 +6,19 @@ import { created, loadBaseFonts } from './figma/nodes';
 import { CancelledError, Progress, withTimeout } from './figma/progress';
 import { findPreviousOutputs, placeRow, renderSheet, type CollectionData, type ModeInfo } from './figma/render';
 import { Resolver } from './figma/resolve';
+import { scanUsage } from './figma/scan';
+import { makeUsageContext, type UsageContext } from './figma/usage-pairs';
+import { asStore, mergePairs, summarise, USAGE_STORAGE_KEY, type UsageStore } from './lib/usage';
 
 const STORAGE_KEY = 'figma-variables-printer.config.v1';
 const LIB_PREFIX = 'lib:';
 const NET_TIMEOUT = 30000;
 
 const post = (msg: MainToUi) => figma.ui.postMessage(msg);
+
+async function readUsage(): Promise<UsageStore> {
+  try { return asStore(await figma.clientStorage.getAsync(USAGE_STORAGE_KEY)); } catch { return asStore(null); }
+}
 
 /** The run in progress, if any; `stop` messages flag it as cancelled. */
 let active: Progress | null = null;
@@ -129,6 +136,7 @@ async function init(): Promise<void> {
     savedConfig: saved,
     defaultRoles: DEFAULT_ROLE_PATTERNS,
     defaultFallbackBrand: DEFAULT_FALLBACK_BRAND,
+    usage: summarise(await readUsage()),
   });
   // Libraries arrive separately so a slow network never blocks the panel.
   try {
@@ -205,10 +213,23 @@ async function generate(config: Config): Promise<void> {
       config.sections.paintStyles ? figma.getLocalPaintStylesAsync() : Promise.resolve([] as PaintStyle[]),
     ]);
 
+    let usage: UsageContext | null = null;
+    if ((config.pairSource ?? 'usage') === 'usage' && data.some((d) => d.a11y)) {
+      const store = await readUsage();
+      const files = Object.values(store.files);
+      if (files.length) {
+        const all = [...[...local.byCollection.values()].flat(), ...data.flatMap((d) => d.variables)];
+        usage = makeUsageContext(mergePairs(files), summarise(store), all);
+      } else {
+        warnings.push('No scanned combinations yet, so pairs were guessed from token names. Use "Scan" in the plugin on your component files to check the real combinations.');
+      }
+    }
+
     const page = figma.currentPage;
     const result = await renderSheet({
-      config, fileName: figma.root.name, collections: data, textStyles, effectStyles, paintStyles, resolver, warnings, progress,
+      config, fileName: figma.root.name, collections: data, textStyles, effectStyles, paintStyles, resolver, warnings, progress, usage,
     });
+    if (usage?.missing.size) warnings.push(`${usage.missing.size} background variable${usage.missing.size === 1 ? '' : 's'} from the scan could not be found in this file or its libraries; their colour as scanned was used.`);
 
     // Only now, with the new sheet complete, take the old one away.
     progress.setTotal(0);
@@ -247,6 +268,52 @@ async function generate(config: Config): Promise<void> {
   }
 }
 
+/** Scans layers for text / icon on background combinations and stores them for this file. */
+async function scan(scope: 'selection' | 'page' | 'file', componentsOnly: boolean): Promise<void> {
+  if (active) return;
+  const started = Date.now();
+  const warnings: string[] = [];
+  created.count = 0;
+  const progress = new Progress((s) => post({ type: 'progress', ...s }), () => 0);
+  active = progress;
+  try {
+    const { file, stats } = await scanUsage({ scope, componentsOnly }, progress, warnings);
+    const store = await readUsage();
+    if (file.pairs.length || !store.files[file.id]) store.files[file.id] = file;
+    else warnings.push('No combinations found, so the earlier scan of this file was kept.');
+    try {
+      await figma.clientStorage.setAsync(USAGE_STORAGE_KEY, store);
+    } catch (e) {
+      warnings.push(`The scan could not be saved: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    const files = summarise(store);
+    const seconds = Math.round((Date.now() - started) / 100) / 10;
+    post({
+      type: 'scan-done', files, file: files.find((f) => f.id === file.id) ?? { id: file.id, name: file.name, scannedAt: file.scannedAt, scope: file.scope, layers: file.layers, pairs: file.pairs.length },
+      layers: stats.layers, sightings: stats.sightings, unbound: stats.unbound, noBackground: stats.noBackground, warnings: dedupe(warnings), seconds,
+    });
+    figma.notify(`Found ${file.pairs.length} colour combinations in ${stats.layers.toLocaleString()} layers`, { timeout: 4000 });
+  } catch (e) {
+    if (e instanceof CancelledError) {
+      post({ type: 'cancelled', seconds: Math.round((Date.now() - started) / 100) / 10 });
+      return;
+    }
+    const err = e instanceof Error ? e : new Error(String(e));
+    const wrapped = new Error(`Scan failed during "${progress.currentPhase}": ${err.message}`);
+    wrapped.stack = err.stack;
+    throw wrapped;
+  } finally {
+    active = null;
+  }
+}
+
+async function clearUsage(id?: string): Promise<void> {
+  const store = await readUsage();
+  if (id) delete store.files[id]; else store.files = {};
+  await figma.clientStorage.setAsync(USAGE_STORAGE_KEY, store);
+  post({ type: 'usage', files: summarise(store) });
+}
+
 /** Pairing of one local collection, for the panel's preview. */
 async function previewPairs(id: string, roles: RolePatterns): Promise<void> {
   const patterns = { ...DEFAULT_ROLE_PATTERNS, ...roles };
@@ -276,6 +343,8 @@ figma.ui.onmessage = async (msg: UiToMain) => {
     else if (msg.type === 'generate') await generate(msg.config);
     else if (msg.type === 'stop') { if (active) active.cancelled = true; }
     else if (msg.type === 'preview-pairs') await previewPairs(msg.id, msg.roles);
+    else if (msg.type === 'scan-usage') await scan(msg.scope, msg.componentsOnly);
+    else if (msg.type === 'clear-usage') await clearUsage(msg.id);
     else if (msg.type === 'cancel') { if (active) active.cancelled = true; figma.closePlugin(); }
   } catch (e) {
     console.error('[Variables Printer]', e);

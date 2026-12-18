@@ -14,6 +14,10 @@ import {
   swatch, text,
 } from './nodes';
 import { CancelledError, withTimeout, type Progress } from './progress';
+import {
+  backgroundColor, onCanvasOnly, onComplex, pairsFor, stackLabel, usageRequirement, whereLabel, type UsageContext,
+} from './usage-pairs';
+import type { UsagePair } from '../lib/usage';
 
 export const PLUGIN_DATA_KEY = 'figma-variables-printer';
 
@@ -44,6 +48,8 @@ export interface RenderInput {
   resolver: Resolver;
   warnings: string[];
   progress: Progress;
+  /** combinations found by scanning layers; null = guess pairs from token names */
+  usage: UsageContext | null;
 }
 
 export interface RenderResult {
@@ -244,7 +250,14 @@ function renderOverview(input: RenderInput): FrameNode {
 
   const a11y = add(root, frame('How to read the accessibility results', { gap: 10 }), 640);
   add(a11y, text('How the accessibility check works', { size: 11, weight: 'Semi Bold', color: MUTED, upper: true }));
-  const rules = [
+  const rules = input.usage ? [
+    `Pairs come from real layers: ${input.usage.files.length} scanned file${input.usage.files.length === 1 ? '' : 's'} (${input.usage.files.map((f) => f.name).join(', ')}), ${input.usage.pairCount} text / icon on background combinations.`,
+    'For every text and icon layer the plugin read the colour variable of its fill and what is painted behind it: a shape underneath or the fill of a parent frame.',
+    'Each combination is scored in every mode of the collection (e.g. Light, Dark, Comdirect Light, Comdirect Dark), so a pair that works in Light but fails in Dark shows up.',
+    'Text needs 4.5:1 (WCAG 1.4.3, AA), or 3:1 when every use is large text (24 px, or 18.66 px bold). Icons need 3:1 (WCAG 1.4.11). Disabled tokens are shown but exempt.',
+    'A background without a variable is printed with its hex value and "(no variable)": it does not change between modes.',
+    'Colours with no layer found in the scanned files are listed as not found instead of being scored.',
+  ] : [
     'Only semantic collections are checked. Global and primitive tokens are printed without scores, because a raw palette colour has no fixed background.',
     'Each colour is recognised as text, icon or background from its name (e.g. text/…, icon/…, bg/…, surface/…).',
     'Text and icons are checked against the backgrounds they are meant for, in the same brand mode: "text/on-brand" is checked on "bg/brand", "text/inverse" on "bg/inverse", and plain text such as "text/default" on all other backgrounds.',
@@ -308,6 +321,7 @@ async function renderCollection(data: CollectionData, input: RenderInput): Promi
   };
   const colors = byType.get('COLOR') ?? [];
   const model = data.a11y ? buildModel(colors, (v) => v.name, config) : null;
+  const usage = data.a11y && input.usage ? input.usage : undefined;
 
   for (const type of order) {
     const vars = byType.get(type);
@@ -328,7 +342,7 @@ async function renderCollection(data: CollectionData, input: RenderInput): Promi
         const list = byRole.get(r);
         if (!list || !list.length) continue;
         const title = r === 'other' ? `Other colours · ${list.length}` : r === 'border' ? `Border colours · ${list.length} · not checked` : `${roleLabel(r)} colours · ${list.length}`;
-        await renderTable(section, data, list, type, title, input, { model, stats });
+        await renderTable(section, data, list, type, title, input, { model, stats, usage });
       }
     } else {
       const label = type === 'COLOR' ? 'Colours' : type === 'STRING' ? 'Strings' : 'Booleans';
@@ -338,6 +352,11 @@ async function renderCollection(data: CollectionData, input: RenderInput): Promi
 
   if (config.sections.contrastMatrix && model && colors.length) {
     await renderContrastMatrices(section, data, colors, model, input);
+  }
+
+  if (usage && model) {
+    renderUsageNotes(section, data, colors, model, usage, stats, summary, config.sections.colors);
+    return { frame: section, stats };
   }
 
   const unpaired = model ? colors.filter((v) => model.pairs.get(v)?.how === 'none').sort((a, b) => naturalCompare(a.name, b.name)) : [];
@@ -431,6 +450,8 @@ interface TableOpts {
   category?: NumberCategory;
   model?: A11yModel<Variable>;
   stats?: Stats;
+  /** score the combinations found in layers instead of name-based pairs */
+  usage?: UsageContext;
 }
 
 async function renderTable(
@@ -464,7 +485,7 @@ async function renderTable(
       add(gc, text(path.top || 'Ungrouped', { size: 10, weight: 'Semi Bold', color: MUTED, upper: true }));
     }
     const row = tableRow(table);
-    renderNameCell(row, v, path, config.showMeta, opts.model);
+    renderNameCell(row, v, path, config.showMeta, opts.model, opts.usage);
     for (const mode of data.modes) {
       const c = cell(row, colW, `${v.name} · ${mode.name}`);
       let resolved: Resolved;
@@ -484,13 +505,28 @@ async function renderTable(
   }
 }
 
-function renderNameCell(row: FrameNode, v: Variable, path: ReturnType<typeof splitPath>, showMeta: boolean, model?: A11yModel<Variable>): void {
+function renderNameCell(row: FrameNode, v: Variable, path: ReturnType<typeof splitPath>, showMeta: boolean, model?: A11yModel<Variable>, usage?: UsageContext): void {
   const c = cell(row, NAME_W, v.name);
   if (path.group) add(c, text(path.group, { size: 10, color: FAINT }), 'FILL');
   const nameRow = add(c, frame('name', { dir: 'HORIZONTAL', gap: 6, crossAlign: 'CENTER', wrap: true }), 'FILL');
   add(nameRow, text(path.leaf, { weight: 'Semi Bold', size: 13 }));
   if (v.hiddenFromPublishing) add(nameRow, pill('hidden', SURFACE_2, MUTED));
-  if (model) {
+  if (model && usage) {
+    const found = pairsFor(usage, v);
+    const r = model.role.get(v);
+    if (found.length) {
+      const asText = found.filter((p) => p.role === 'text').length, asIcon = found.length - asText;
+      const uses = found.reduce((n, p) => n + p.count, 0);
+      const kinds = [asText ? `text on ${asText}` : '', asIcon ? `icon on ${asIcon}` : ''].filter(Boolean).join(', ');
+      add(c, text(`Found ${uses}× · ${kinds} background${found.length === 1 ? '' : 's'}${isExempt(v.name) ? ' · disabled, exempt' : ''}`, { size: 10, color: MUTED }), 'FILL');
+    } else if (r === 'text' || r === 'icon') {
+      add(c, text(`${roleLabel(r)} · not found in the scanned files`, { size: 10, color: LEVEL_COLORS.AA18 }), 'FILL');
+    } else if (r === 'border') {
+      add(c, text('Border · not checked (only text and icons are)', { size: 10, color: MUTED }), 'FILL');
+    } else if (r === 'bg') {
+      add(c, text('Background', { size: 10, color: MUTED }), 'FILL');
+    }
+  } else if (model) {
     const r = model.role.get(v);
     if (r === 'text' || r === 'icon') {
       const p = model.pairs.get(v);
@@ -527,6 +563,9 @@ async function opaqueColor(resolver: Resolver, v: Variable, mode: ModeInfo): Pro
 
 interface PairResult {
   name: string;
+  /** second line: where the combination was found */
+  sub?: string;
+  role?: 'text' | 'icon';
   bg: RGBA01;
   ratio: number;
   lc: number;
@@ -572,8 +611,14 @@ function renderPairs(c: FrameNode, fg: RGBA01, role: 'text' | 'icon', results: P
   const list = add(c, frame('Contrast', { gap: 4 }), 'FILL');
   for (const r of results.slice(0, MAX_PAIRS_SHOWN)) {
     const line = add(list, frame(`on ${r.name}`, { dir: 'HORIZONTAL', gap: 6, crossAlign: 'CENTER' }), 'FILL');
-    add(line, pairChip(fg, r.bg, role));
-    add(line, text(splitPath(r.name).leaf, { size: 10, color: MUTED }), 'FILL');
+    add(line, pairChip(fg, r.bg, r.role ?? role));
+    if (r.sub) {
+      const names = add(line, frame('names', { gap: 0 }), 'FILL');
+      add(names, text(r.name, { size: 10, color: MUTED }), 'FILL');
+      add(names, text(r.sub, { size: 9, color: FAINT }), 'FILL');
+    } else {
+      add(line, text(splitPath(r.name).leaf, { size: 10, color: MUTED }), 'FILL');
+    }
     add(line, pill(r.label, r.color, r.color === SURFACE_2 ? MUTED : WHITE));
     if (showApca) add(line, text(`Lc ${Math.round(r.lc)}`, { size: 9, mono: true, color: apcaLevel(r.lc) === 'FAIL' ? FAINT : MUTED }));
   }
@@ -615,6 +660,10 @@ async function renderColorCell(
   }
   aliasLine(c, resolved);
 
+  if (opts.usage && color) {
+    await renderUsagePairs(c, v, mode, data, color, input, opts.usage, opts.stats);
+    return;
+  }
   const model = opts.model;
   const role = model?.role.get(v);
   if (!model || !color || (role !== 'text' && role !== 'icon')) return;
@@ -701,7 +750,7 @@ async function renderContrastMatrices(section: FrameNode, data: CollectionData, 
     const t = add(block, frame('title', { dir: 'HORIZONTAL', gap: 10, crossAlign: 'CENTER' }));
     add(t, text(`Contrast matrix · ${mode.name}`, { weight: 'Semi Bold', size: 18 }));
     if (mode.brand) add(t, brandPill(mode.brand));
-    add(block, text(`Rows: text and icon colours (${fgs.length}). Columns: backgrounds (${bgs.length}). Solid cells are the intended pairs; faded cells are combinations the tokens are not meant for.${clipped ? ` Clipped to ${max} per axis.` : ''}`, { size: 11, color: MUTED }), 720);
+    add(block, text(`Rows: text and icon colours (${fgs.length}). Columns: backgrounds (${bgs.length}). Solid cells are ${input.usage && data.a11y ? 'combinations found in the scanned layers' : 'the intended pairs'}; faded cells are combinations ${input.usage && data.a11y ? 'not found in any layer' : 'the tokens are not meant for'}.${clipped ? ` Clipped to ${max} per axis.` : ''}`, { size: 11, color: MUTED }), 720);
 
     const resolvedBg: { v: Variable; c: RGBA01 | null }[] = [];
     for (const v of bgs) resolvedBg.push({ v, c: await opaqueColor(resolver, v, mode) });
@@ -721,7 +770,7 @@ async function renderContrastMatrices(section: FrameNode, data: CollectionData, 
     for (const fgVar of fgs) {
       const role = model.role.get(fgVar) as 'text' | 'icon';
       const req = requirement(role);
-      const intended = new Set(model.pairs.get(fgVar)?.bgs ?? []);
+      const intended = input.usage && data.a11y ? usedBackgrounds(input.usage, fgVar) : new Set(model.pairs.get(fgVar)?.bgs ?? []);
       const r = await resolver.resolve(fgVar, mode.modeId, mode.name);
       const fg = isColorValue(r.value) ? toRGBA01(r.value) : null;
       const row = tableRow(grid);
@@ -756,6 +805,92 @@ async function renderContrastMatrices(section: FrameNode, data: CollectionData, 
       await progress.step(resolvedBg.length * W.matrixCell, `${i} / ${fgs.length} rows · ${fgVar.name}`);
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Accessibility from scanned layers
+// ---------------------------------------------------------------------------
+function usedBackgrounds(usage: UsageContext, fg: Variable): Set<Variable> {
+  const out = new Set<Variable>();
+  for (const p of pairsFor(usage, fg)) {
+    const near = p.bg[0];
+    const v = near?.key ? usage.varByKey.get(near.key) : undefined;
+    if (v) out.add(v);
+  }
+  return out;
+}
+
+async function renderUsagePairs(
+  c: FrameNode, v: Variable, mode: ModeInfo, data: CollectionData, color: RGBA01, input: RenderInput, usage: UsageContext, stats?: Stats,
+): Promise<void> {
+  const found = pairsFor(usage, v).filter((p) => !onCanvasOnly(p) && !onComplex(p));
+  if (!found.length) return;
+  const shown = { collectionId: data.collection.id, modeId: mode.modeId, name: mode.name };
+  const exempt = isExempt(v.name);
+  const results: PairResult[] = [];
+  for (const p of found) {
+    const bg = await backgroundColor(usage, input.resolver, p.bg, shown);
+    if (!bg) continue;
+    const fg = { ...color, a: color.a * p.fg.a };
+    const req = usageRequirement(p);
+    const ratio = wcagContrast(fg, bg);
+    const pass = ratio >= req.min;
+    let label: string;
+    let lc: RGBA01;
+    if (exempt) { label = `${ratio.toFixed(2)} · exempt`; lc = SURFACE_2; }
+    else if (p.role === 'icon' || p.allLarge) { label = `${ratio.toFixed(2)} · ${pass ? 'Pass' : 'Fail'}${p.allLarge && p.role === 'text' ? ' large' : ''}`; lc = pass ? PASS : LEVEL_COLORS.FAIL; }
+    else { const lvl = wcagLevel(ratio); label = `${ratio.toFixed(2)} · ${wcagLevelLabel(lvl === 'AA18' ? 'FAIL' : lvl)}`; lc = lvl === 'AA18' ? LEVEL_COLORS.FAIL : LEVEL_COLORS[lvl]; }
+    results.push({
+      name: stackLabel(p.bg), sub: `${p.role === 'icon' ? 'icon' : p.minSize ? `text ${formatNumber(p.minSize)} px` : 'text'} · ${whereLabel(p)}`,
+      role: p.role, bg, ratio, lc: apcaContrast(fg, bg), pass, label, color: lc,
+    });
+  }
+  results.sort((a, b) => (a.pass === b.pass ? a.ratio - b.ratio : a.pass ? 1 : -1));
+  tally(stats, results, exempt, mode.modeId);
+  renderPairs(c, color, results[0]?.role ?? 'text', results, input.config.contrast.showApca);
+}
+
+function renderUsageNotes(
+  section: FrameNode, data: CollectionData, colors: Variable[], model: A11yModel<Variable>, usage: UsageContext, stats: Stats, summary: TextNode, showLists: boolean,
+): void {
+  const notFound = colors.filter((v) => { const r = model.role.get(v); return (r === 'text' || r === 'icon') && !pairsFor(usage, v).length; })
+    .sort((a, b) => naturalCompare(a.name, b.name));
+  const canvasOnly: string[] = [];
+  const complex: string[] = [];
+  for (const v of colors) {
+    const list = pairsFor(usage, v);
+    if (!list.length) continue;
+    const scored = list.filter((p) => !onCanvasOnly(p) && !onComplex(p));
+    if (scored.length) continue;
+    if (list.some(onComplex)) complex.push(`${v.name}  ·  ${list.filter(onComplex).map(whereLabel).join('; ')}`);
+    else canvasOnly.push(`${v.name}  ·  ${list.map(whereLabel).join('; ')}`);
+  }
+  if (showLists && (notFound.length || canvasOnly.length || complex.length)) {
+    const block = add(section, frame('Not checked', { gap: 8 }), 760);
+    add(block, text('Not checked', { weight: 'Semi Bold', size: 18 }));
+    if (notFound.length) {
+      add(block, text(`${notFound.length} text / icon colour${notFound.length === 1 ? '' : 's'} not found in any scanned layer`, { weight: 'Semi Bold', size: 13 }), 'FILL');
+      add(block, text('No text or icon layer in the scanned files uses them. Scan more files (or all pages) if they are used elsewhere.', { size: 12, color: MUTED }), 'FILL');
+      add(block, text(notFound.map((v) => v.name).join('\n'), { size: 11, mono: true, color: INK, lineHeight: 17 }), 'FILL');
+    }
+    if (canvasOnly.length) {
+      add(block, text(`${canvasOnly.length} colour${canvasOnly.length === 1 ? '' : 's'} only found straight on the canvas`, { weight: 'Semi Bold', size: 13 }), 'FILL');
+      add(block, text('Nothing is painted behind these layers inside the component, so the real background depends on where it is placed.', { size: 12, color: MUTED }), 'FILL');
+      add(block, text(canvasOnly.join('\n'), { size: 11, mono: true, color: INK, lineHeight: 17 }), 'FILL');
+    }
+    if (complex.length) {
+      add(block, text(`${complex.length} colour${complex.length === 1 ? '' : 's'} only found on images or gradients`, { weight: 'Semi Bold', size: 13 }), 'FILL');
+      add(block, text(complex.join('\n'), { size: 11, mono: true, color: INK, lineHeight: 17 }), 'FILL');
+    }
+  }
+  const files = usage.files.length;
+  if (!stats.checks) {
+    summary.characters = `Accessibility (from ${files} scanned file${files === 1 ? '' : 's'}): no colour of this collection was found on a background.${notFound.length ? ` ${notFound.length} text / icon colours not found.` : ''}`;
+    return;
+  }
+  const perMode = data.modes.filter((m) => stats.failByMode.get(m.modeId)).map((m) => `${m.name} ${stats.failByMode.get(m.modeId)}`).join(', ');
+  summary.characters = `Accessibility (combinations found in ${files} scanned file${files === 1 ? '' : 's'}): ${stats.checks} checks · ${stats.pass} pass · ${stats.fail} fail${perMode ? ` (${perMode})` : ''}${stats.exempt ? ` · ${stats.exempt} exempt` : ''}${notFound.length ? ` · ${notFound.length} not found` : ''}`;
+  summary.fills = [solid(stats.fail ? LEVEL_COLORS.FAIL : PASS)];
 }
 
 // ---------------------------------------------------------------------------

@@ -29,7 +29,34 @@ collection with two or more modes. You can change this under *Modes without a br
 Tables and text styles show a brand band above the mode columns, so Commerzbank and comdirect
 columns are grouped.
 
-## Accessibility: text and icons on the backgrounds they are used on
+## Accessibility from your real components (Scan)
+
+By default the plugin scores only the combinations you actually use. No API key or network
+access is needed: the scan runs inside Figma.
+
+1. Open a file that has components or screens, in Light and/or Dark, and run the plugin there.
+2. Under **Which text / background combinations?** pick a scope (this page, all pages or the
+   selected layers) and click **Scan**. "Only inside components and instances" is on by default.
+3. Repeat in every file you want included. Scans are kept in the plugin (clientStorage), one per
+   file. Scanning a file again replaces its earlier scan. You can forget each scan from the panel.
+4. Open the token file and print. Every combination found is scored in every mode of the
+   collection, for example Light, Dark, Comdirect Light and Comdirect Dark.
+
+How a combination is found: for each visible text layer and each small vector (icon, ≤ 64 px), the
+plugin reads the colour variable bound to its fill or stroke. It then finds what is painted
+behind it: a shape underneath it in the same parent that covers it, or the fill of a parent
+frame. Translucent layers are stacked until an opaque one is reached. Pairs are stored by
+variable key, so a scan of a file that uses the library matches the variables in the library
+file.
+
+- Text needs 4.5:1, or 3:1 when every use is large text (24 px, or 18.66 px bold). Icons need 3:1.
+- A background without a variable is shown as `#RRGGBB (no variable)`. It does not change between
+  modes, so it often fails in Dark.
+- Text and icon colours that no scanned layer uses are listed under **Not checked**, and so are
+  colours that only appear straight on the canvas, where the real background is unknown.
+- Choose **Guess from token names** to go back to name-based pairing, described below.
+
+## Accessibility guessed from token names
 
 Only text and icon colours are scored, and only in collections ticked *Check accessibility*. That
 box is off by default for global and primitive collections. Border colours get their own group and
