@@ -376,7 +376,7 @@ test('scanning a library file finds the combinations used in components', async 
   buildComponents();
   state.posted.length = 0;
   (globalThis as any).__VP_YIELD_MS = 0;
-  await onmessage({ type: 'scan-usage', scope: 'file', componentsOnly: true });
+  await onmessage({ type: 'scan-usage', scope: 'pages', pageIds: [page.id], look: 'components' });
   (globalThis as any).__VP_YIELD_MS = undefined;
   assert.equal(lastOfType('error'), undefined, lastOfType('error')?.message);
   const done = lastOfType('scan-done');
@@ -384,6 +384,7 @@ test('scanning a library file finds the combinations used in components', async 
   const prog = state.posted.filter((m) => m.type === 'progress');
   const phases = [...new Set(prog.map((m) => m.phase.split(' · ')[0]))];
   assert.deepEqual(phases, ['Step 1 of 4', 'Step 2 of 4', 'Step 3 of 4', 'Step 4 of 4'], 'the scan reports its steps in order');
+  assert.ok(prog.some((m) => m.phase === 'Step 2 of 4 · Finding components'));
   assert.ok(prog.every((m) => m.pct !== null), 'the bar always shows a percentage');
   for (let k = 1; k < prog.length; k++) assert.ok(prog[k].pct >= prog[k - 1].pct - 1e-9, `bar never goes back: ${prog[k - 1].pct} → ${prog[k].pct} (${prog[k].phase})`);
   assert.ok(prog[prog.length - 1].pct >= 95);
@@ -399,6 +400,62 @@ test('scanning a library file finds the combinations used in components', async 
   assert.equal(state.storage['variables-printer-usage-v1'], undefined, 'a scan is exported, not stored');
 });
 
+test('the scan tab lists the pages, and only ticked pages are scanned', async () => {
+  const ready = lastOfType('ready') ?? (await onmessage({ type: 'init' }), lastOfType('ready'));
+  assert.deepEqual(ready.pages.map((p: any) => p.name), ['Page 1']);
+  assert.equal(ready.currentPageId, page.id);
+  // a second page with another component, and a documentation frame with a placed instance
+  const other = new FakeNode('PAGE', state);
+  other.name = 'Patterns';
+  let loads = 0;
+  (other as any).loadAsync = async () => { loads++; };
+  figma.root.children.push(other);
+  const chip = node('COMPONENT', 'Chip', other, { fill: 'bgbrand', w: 80, h: 24 });
+  node('TEXT', 'Chip label', chip, { fill: 'textdis', x: 4, y: 4, w: 40, h: 16 });
+  const docs = node('FRAME', 'Docs', page, { fill: 'bgpage', x: 12000, w: 600, h: 400 });
+  const inst = node('INSTANCE', 'Badge', docs, { fill: 'bgbrand', x: 10, y: 10, w: 80, h: 24 });
+  node('TEXT', 'Badge label', inst, { fill: 'tooltip', x: 4, y: 4, w: 40, h: 16 });
+  const fgs = (msg: any) => JSON.parse(msg.json).pairs.map((p: any) => p.fg.id.replace('VariableID:', '')).sort();
+  const scanAndExport = async (m: any) => {
+    state.posted.length = 0;
+    await onmessage({ type: 'scan-usage', ...m });
+    assert.ok(lastOfType('scan-done'), lastOfType('error')?.message);
+    await onmessage({ type: 'export-usage', background: 'color-background-page', perComponent: {} });
+    return fgs(lastOfType('export-ready'));
+  };
+  try {
+    await onmessage({ type: 'init' });
+    const r2 = lastOfType('ready');
+    assert.deepEqual(r2.pages.map((p: any) => p.name), ['Page 1', 'Patterns']);
+    assert.deepEqual(r2.scanPrefs, { pageIds: [page.id], look: 'components' }, 'the last choice for this file is remembered');
+
+    const onlyOther = await scanAndExport({ scope: 'pages', pageIds: [other.id], look: 'components' });
+    assert.deepEqual(onlyOther, ['textdis'], 'only the ticked page is scanned');
+    assert.equal(loads, 1, 'the ticked page is loaded');
+    const mainOnly = await scanAndExport({ scope: 'pages', pageIds: [page.id], look: 'components' });
+    assert.equal(mainOnly.filter((x: string) => x === 'tooltip').length, 1, 'only the Tooltip component; the placed Badge instance is skipped');
+    assert.ok(!mainOnly.includes('textdis'));
+    const withInstances = await scanAndExport({ scope: 'pages', pageIds: [page.id], look: 'instances' });
+    assert.equal(withInstances.filter((x: string) => x === 'tooltip').length, mainOnly.filter((x: string) => x === 'tooltip').length + 1, 'the placed Badge instance is read');
+    assert.equal(loads, 1, 'unticked pages are not loaded');
+  } finally {
+    figma.root.children.splice(figma.root.children.indexOf(other), 1);
+    docs.remove();
+  }
+});
+
+test('page names that are rarely worth scanning are unticked by default', async () => {
+  const names = ['Cover', '------', '———', 'Archive 2023', 'Changelog', 'Playground', 'Buttons', 'Forms & Inputs', 'Old stuff', 'Colours'];
+  const extra = names.map((n) => { const p = new FakeNode('PAGE', state); p.name = n; figma.root.children.push(p); return p; });
+  try {
+    await onmessage({ type: 'init' });
+    const skip = lastOfType('ready').pages.filter((p: any) => p.skipByDefault).map((p: any) => p.name);
+    assert.deepEqual(skip, ['Cover', '------', '———', 'Archive 2023', 'Changelog', 'Playground', 'Old stuff']);
+  } finally {
+    for (const p of extra) figma.root.children.splice(figma.root.children.indexOf(p), 1);
+  }
+});
+
 test('a big component set is read once, not once per layer', async () => {
   const set = node('COMPONENT_SET', 'Big set', page, { x: 9000, w: 2000, h: 2000 });
   for (let k = 0; k < 150; k++) {
@@ -409,7 +466,7 @@ test('a big component set is read once, not once per layer', async () => {
   const kids = set.children;
   Object.defineProperty(set, 'children', { get() { reads++; return kids; }, configurable: true });
   state.posted.length = 0;
-  await onmessage({ type: 'scan-usage', scope: 'page', componentsOnly: true });
+  await onmessage({ type: 'scan-usage', scope: 'pages', pageIds: [page.id], look: 'components' });
   assert.ok(lastOfType('scan-done'), lastOfType('error')?.message);
   assert.ok(reads < 10, `component set children read ${reads} times`);
   delete (set as any).children;
@@ -418,7 +475,7 @@ test('a big component set is read once, not once per layer', async () => {
 });
 
 test('export puts the chosen background behind transparent layers', async () => {
-  await onmessage({ type: 'scan-usage', scope: 'file', componentsOnly: true });
+  await onmessage({ type: 'scan-usage', scope: 'pages', pageIds: [page.id], look: 'components' });
   state.posted.length = 0;
   await onmessage({ type: 'export-usage', background: 'color-background-page', perComponent: {} });
   const ex = lastOfType('export-ready');

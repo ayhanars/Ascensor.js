@@ -36,14 +36,24 @@ other files than your variables, so the plugin moves the combinations between th
 file. No API key or network access is needed.
 
 **In each design library file, in the "Scan library" tab:**
-1. Choose **All pages** (or this page, or the selected layers) and click **Scan**. "Only inside
-   components and instances" is on by default.
-2. **Background for transparent layers.** Some text and icons have nothing painted behind them
+1. Tick the pages to scan. Pages named like covers, dividers, archives, changelogs or
+   playgrounds start unticked, and the plugin remembers your choice for each file. Only ticked
+   pages are loaded.
+2. **Look in.** *Main components only* (default, fastest) reads each component and variant once
+   and skips the copies placed on documentation pages; nested instances inside a component,
+   such as the icon in a button, are still read. *Components and placed instances* also reads
+   the copies. *All layers* also reads layers outside components. Hidden layers inside
+   instances are always skipped, which makes Figma's search much faster.
+3. Click **Scan**.
+4. **Background for transparent layers.** Some text and icons have nothing painted behind them
    inside their component, such as a link or a ghost button. They are checked on
    `color-background-page` unless you type another variable name. You can set it per component,
    or type `none` to leave a component unscored. Names match loosely: `color-background-page`
    finds `color/background/page` and `colour/bg/page`.
-3. Click **Download JSON**. You get `<file name>.colour-combinations.json`.
+5. Click **Download JSON**. You get `<file name>.colour-combinations.json`.
+
+Faster scans: tick only the pages with components, keep *Main components only*, and split a very
+large file into several scans. Load all the JSON files together; their combinations are merged.
 
 **In the variables file, in the "Print variables" tab:** under **Which text / background
 combinations?**, click **Load JSON files…** and pick the files, then print. Loaded files are

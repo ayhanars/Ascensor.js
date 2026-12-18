@@ -60,6 +60,9 @@
   .tabs button.on { color: inherit; border-bottom-color: var(--figma-color-bg-brand, #0d99ff); }
   body.tab-scan #tabPrint, body.tab-print #tabScan { display: none; }
   body.tab-scan #generate { display: none !important; }
+  .pagelist { max-height: 210px; overflow: auto; border: 1px solid var(--figma-color-border, #e3e3e3); border-radius: 6px; padding: 4px 8px; }
+  .pagelist label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; }
+  .pagelist .skip { color: var(--figma-color-text-tertiary, #999); }
   .trow { display: grid; grid-template-columns: 1fr 150px; gap: 6px; align-items: center; margin: 3px 0; }
   .trow input { padding: 3px 6px; }
   .ok { color: var(--figma-color-text-success, #14804a); }
@@ -78,16 +81,23 @@
 
   <div id="tabScan">
     <div class="hint" style="margin-left:0">Run this in each design library file. It finds every text and icon layer, the colour variable on it and what is painted behind it, then saves the combinations as a JSON file. Load the JSON files in the <b>Print variables</b> tab of your variables file.</div>
-    <h2>1 · Scan</h2>
-    <div class="row">
-      <select id="scanScope">
-        <option value="file">All pages</option>
-        <option value="page">This page</option>
-        <option value="selection">Selected layers</option>
-      </select>
-      <button class="fixed primary" id="scanBtn">Scan</button>
+    <h2>1 · Pages to scan</h2>
+    <div class="row" style="margin:0 0 4px">
+      <span class="muted" id="pageCount"></span>
+      <button class="small fixed" id="pagesAll">All</button>
+      <button class="small fixed" id="pagesNone">None</button>
+      <button class="small fixed" id="pagesCurrent">This page</button>
     </div>
-    <label><input type="checkbox" id="componentsOnly" checked /> Only inside components and instances</label>
+    <input type="text" id="pageFilter" placeholder="Filter pages…" style="margin-bottom:4px" />
+    <div id="pageList" class="pagelist"></div>
+    <label style="margin-top:6px"><input type="checkbox" id="scanSelection" /> Only the layers selected on this page</label>
+
+    <h2>Look in</h2>
+    <label><input type="radio" name="scanLook" value="components" checked /> Main components only <span class="tag">fastest</span></label>
+    <div class="hint">Reads each component and variant once and skips the copies placed on documentation pages. Nested instances inside a component, such as the icon in a button, are still read.</div>
+    <label><input type="radio" name="scanLook" value="instances" /> Components and placed instances</label>
+    <label><input type="radio" name="scanLook" value="all" /> All layers, also outside components <span class="tag">slowest</span></label>
+    <div class="row" style="margin-top:8px"><button class="primary" id="scanBtn">Scan</button></div>
     <div id="scanResult" class="hint" style="margin-left:0"></div>
 
     <div id="scanStep2" style="display:none">
@@ -245,6 +255,35 @@
   $('tabBtnPrint').onclick = () => setTab('print');
   $('tabBtnScan').onclick = () => setTab('scan');
   setTab('print');
+
+  // ---- scan library: pages ------------------------------------------------------------------
+  let pages = [];
+  let currentPageId = '';
+  let pickedPages = new Set();
+  function renderPages() {
+    const f = $('pageFilter').value.trim().toLowerCase();
+    $('pageList').innerHTML = pages.filter((p) => !f || p.name.toLowerCase().includes(f)).map((p) =>
+      `<label class="${p.skipByDefault ? 'skip' : ''}"><input type="checkbox" data-page="${esc(p.id)}" ${pickedPages.has(p.id) ? 'checked' : ''}/> ${esc(p.name || '(no name)')}${p.id === currentPageId ? ' <span class="tag">open</span>' : ''}</label>`).join('') || '<span class="muted">No page matches.</span>';
+    updateScanButton();
+  }
+  function updateScanButton() {
+    const sel = $('scanSelection').checked;
+    $('pageList').style.opacity = sel ? '.45' : '1';
+    $('pageCount').textContent = `${pickedPages.size} of ${pages.length} pages ticked`;
+    $('scanBtn').textContent = sel ? 'Scan selected layers' : `Scan ${pickedPages.size} page${pickedPages.size === 1 ? '' : 's'}`;
+    if (!run) $('scanBtn').disabled = !sel && !pickedPages.size;
+  }
+  $('pageList').addEventListener('change', (e) => {
+    const id = e.target.dataset && e.target.dataset.page; if (!id) return;
+    if (e.target.checked) pickedPages.add(id); else pickedPages.delete(id);
+    updateScanButton();
+  });
+  $('pageFilter').oninput = renderPages;
+  $('scanSelection').onchange = updateScanButton;
+  $('pagesAll').onclick = () => { const f = $('pageFilter').value.trim().toLowerCase(); pages.forEach((p) => { if (!f || p.name.toLowerCase().includes(f)) pickedPages.add(p.id); }); renderPages(); };
+  $('pagesNone').onclick = () => { pickedPages.clear(); renderPages(); };
+  $('pagesCurrent').onclick = () => { pickedPages = new Set([currentPageId]); renderPages(); };
+  function scanLook() { const el = document.querySelector('input[name=scanLook]:checked'); return el ? el.value : 'components'; }
 
   // ---- scan library: transparent layers and export ----------------------------------------
   let scanChoices = [];
@@ -492,11 +531,13 @@
     $('generate').style.display = ''; $('generate').disabled = false;
     $('scanBtn').disabled = false;
     $('exportBtn').disabled = false;
+    updateScanButton();
   }
   $('scanBtn').onclick = () => {
     startRun('scan');
     $('phase').textContent = 'Scanning…';
-    send({ type: 'scan-usage', scope: $('scanScope').value, componentsOnly: $('componentsOnly').checked });
+    const sel = $('scanSelection').checked;
+    send({ type: 'scan-usage', scope: sel ? 'selection' : 'pages', pageIds: sel ? [currentPageId] : pages.filter((p) => pickedPages.has(p.id)).map((p) => p.id), look: scanLook() });
   };
 
   $('generate').onclick = () => {
@@ -529,6 +570,12 @@
     const msg = e.data.pluginMessage; if (!msg) return;
     if (msg.type === 'ready') {
       if (!msg.collections.length) setTab('scan');
+      pages = msg.pages || []; currentPageId = msg.currentPageId || '';
+      const known = new Set(pages.map((p) => p.id));
+      const prefs = msg.scanPrefs;
+      pickedPages = new Set(prefs && prefs.pageIds && prefs.pageIds.some((id) => known.has(id)) ? prefs.pageIds.filter((id) => known.has(id)) : pages.filter((p) => !p.skipByDefault).map((p) => p.id));
+      if (prefs && prefs.look) { const el = document.querySelector(`input[name=scanLook][value="${prefs.look}"]`); if (el) el.checked = true; }
+      renderPages();
       collections = msg.collections; saved = msg.savedConfig;
       defaultRoles = msg.defaultRoles; setRoles(defaultRoles); fallbackBrand = msg.defaultFallbackBrand;
       $('fileName').textContent = `${msg.fileName} · ${collections.length} collection${collections.length === 1 ? '' : 's'} · ${msg.styles.text} text / ${msg.styles.effect} effect / ${msg.styles.paint} colour styles`;
@@ -560,7 +607,7 @@
       $('exportResult').textContent = '';
       updateDefaultMatch();
       const notes = [...msg.warnings];
-      if (!msg.file.pairs) notes.push('No combinations found. Try "All pages", or untick "Only inside components and instances".');
+      if (!msg.file.pairs) notes.push('No combinations found. Tick more pages, or choose "Components and placed instances" or "All layers" under Look in.');
       if (notes.length) $('warnings').innerHTML = `<div class="warn">${notes.map(esc).join('\n')}</div>`;
     } else if (msg.type === 'export-ready') {
       $('exportBtn').disabled = false;

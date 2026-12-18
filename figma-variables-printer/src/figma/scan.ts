@@ -4,12 +4,19 @@ import { addSighting, MAX_PAIRS_PER_FILE, type UsageFile, type UsagePair, type U
 import type { Progress } from './progress';
 import { PLUGIN_DATA_KEY } from './render';
 
-export type ScanScope = 'selection' | 'page' | 'file';
+export type ScanScope = 'pages' | 'selection';
+/**
+ * components: inside main components and component sets only (fastest; skips every placed copy)
+ * instances: also inside instances placed on the pages
+ * all: every layer
+ */
+export type ScanLook = 'components' | 'instances' | 'all';
 
 export interface ScanOptions {
   scope: ScanScope;
-  /** only layers inside components, component sets and instances */
-  componentsOnly: boolean;
+  /** pages to scan when scope is 'pages'; empty = the current page */
+  pageIds?: string[];
+  look: ScanLook;
 }
 
 const ICON_TYPES = ['VECTOR', 'BOOLEAN_OPERATION', 'STAR', 'POLYGON', 'ELLIPSE', 'LINE'] as const;
@@ -35,6 +42,17 @@ export interface ScanStats {
 
 /** Scans and returns one file's usage record. */
 export async function scanUsage(opts: ScanOptions, progress: Progress, warnings: string[]): Promise<{ file: UsageFile; stats: ScanStats }> {
+  // hidden layers inside instances are never checked; letting Figma skip them makes searches much faster
+  const before = figma.skipInvisibleInstanceChildren;
+  figma.skipInvisibleInstanceChildren = true;
+  try {
+    return await scanPages(opts, progress, warnings);
+  } finally {
+    figma.skipInvisibleInstanceChildren = before;
+  }
+}
+
+async function scanPages(opts: ScanOptions, progress: Progress, warnings: string[]): Promise<{ file: UsageFile; stats: ScanStats }> {
   const pairs = new Map<string, UsagePair>();
   const stats: ScanStats = { layers: 0, sightings: 0, unbound: 0, noBackground: 0 };
   const vars = new Map<string, Promise<{ key?: string; name?: string }>>();
@@ -48,12 +66,13 @@ export async function scanUsage(opts: ScanOptions, progress: Progress, warnings:
   };
 
   // Step 1: load pages (only needed for "All pages"; each load is async and reported).
-  const pages: PageNode[] = opts.scope === 'file' ? [...figma.root.children] : [figma.currentPage];
+  const wanted = new Set(opts.pageIds ?? []);
+  const pages: PageNode[] = opts.scope === 'pages' && wanted.size ? figma.root.children.filter((p) => wanted.has(p.id)) : [figma.currentPage];
   const loaded: PageNode[] = [];
-  progress.setSpan(0, opts.scope === 'file' ? 10 : 0, pages.length);
+  progress.setSpan(0, 10, pages.length);
   for (const [k, page] of pages.entries()) {
-    if (opts.scope === 'file') {
-      await progress.phaseStart(`Step 1 of 4 · Loading pages`, `Page ${k + 1} / ${pages.length} · "${page.name}"`);
+    await progress.phaseStart(`Step 1 of 4 · Loading pages`, `Page ${k + 1} / ${pages.length} · "${page.name}"`);
+    if (page !== figma.currentPage) {
       try { await page.loadAsync(); } catch (e) { warnings.push(`Page "${page.name}" could not be loaded: ${e instanceof Error ? e.message : String(e)}`); continue; }
     }
     loaded.push(page);
@@ -63,11 +82,21 @@ export async function scanUsage(opts: ScanOptions, progress: Progress, warnings:
   // Step 2: find text and vector layers, one frame / component at a time so Figma never blocks for long.
   const units: { page: PageNode; node: SceneNode; path: string }[] = [];
   for (const page of loaded) {
+    if (opts.scope === 'pages' && opts.look === 'components') {
+      // only main components: one fast native search per page, then each component on its own
+      await progress.phaseStart('Step 2 of 4 · Finding components', `"${page.name}"`);
+      for (const c of page.findAllWithCriteria({ types: ['COMPONENT_SET', 'COMPONENT'] })) {
+        if (c.type === 'COMPONENT' && c.parent?.type === 'COMPONENT_SET') continue; // searched with its set
+        if (topOf(c)?.getPluginData(PLUGIN_DATA_KEY) === '1') continue;
+        units.push({ page, node: c, path: `"${page.name}" › "${c.name}"` });
+      }
+      continue;
+    }
     const roots = opts.scope === 'selection' ? [...page.selection] : [...page.children];
     for (const n of roots) if (n.getPluginData(PLUGIN_DATA_KEY) !== '1') splitUnits(n, page, `"${page.name}"`, units, 0);
   }
   const batches: { page: PageNode; nodes: SceneNode[] }[] = [];
-  progress.setSpan(opts.scope === 'file' ? 10 : 0, 25, units.length);
+  progress.setSpan(10, 25, units.length);
   await progress.phaseStart('Step 2 of 4 · Finding text and icon layers', `${units.length.toLocaleString()} frames and components`);
   let found = 0;
   for (const [k, u] of units.entries()) {
@@ -111,7 +140,7 @@ export async function scanUsage(opts: ScanOptions, progress: Progress, warnings:
     id: fileId(),
     name: figma.root.name,
     scannedAt: new Date().toISOString(),
-    scope: `${scopeLabel(opts.scope)}${opts.componentsOnly ? ' · components only' : ''}`,
+    scope: `${scopeLabel(opts, loaded)} · ${opts.look === 'components' ? 'main components' : opts.look === 'instances' ? 'components and instances' : 'all layers'}`,
     layers: stats.layers,
     pairs: [...pairs.values()],
     truncated: truncated || undefined,
@@ -139,6 +168,18 @@ function splitUnits(n: SceneNode, page: PageNode, path: string, out: { page: Pag
   out.push({ page, node: n, path: `${path} › "${n.name}"` });
 }
 
+interface Ancestry {
+  hidden: boolean;
+  /** inside a printout made by this plugin */
+  ours: boolean;
+  /** outermost component set / component above */
+  component: string | null;
+  /** outermost instance above */
+  instance: string | null;
+  /** top-level frame on the page */
+  top: string | null;
+}
+
 /**
  * Remembers what was read about parents and siblings: many layers share them, and reading a
  * parent's children again for every layer makes big component sets very slow.
@@ -148,6 +189,30 @@ class ScanCache {
   private fill = new Map<string, RawRef | null>();
   private boxes = new Map<string, Rect | null>();
   private names = new Map<string, string>();
+  private anc = new Map<string, Ancestry>();
+
+  /** Facts about a node and everything above it, computed once per node. */
+  ancestry(n: BaseNode): Ancestry {
+    const hit = this.anc.get(n.id);
+    if (hit) return hit;
+    let a: Ancestry;
+    if (n.type === 'PAGE' || n.type === 'DOCUMENT' || !n.parent) {
+      a = { hidden: false, ours: false, component: null, instance: null, top: null };
+    } else {
+      const up = this.ancestry(n.parent);
+      const atTop = n.parent.type === 'PAGE';
+      const isComponent = n.type === 'COMPONENT_SET' || (n.type === 'COMPONENT' && n.parent.type !== 'COMPONENT_SET');
+      a = {
+        hidden: up.hidden || (n as SceneNode).visible === false,
+        ours: up.ours || (atTop && n.getPluginData(PLUGIN_DATA_KEY) === '1'),
+        component: up.component ?? (isComponent ? n.name : null),
+        instance: up.instance ?? (n.type === 'INSTANCE' ? n.name : null),
+        top: up.top ?? (atTop ? n.name : null),
+      };
+    }
+    this.anc.set(n.id, a);
+    return a;
+  }
 
   children(p: BaseNode & ChildrenMixin): { list: ReadonlyArray<SceneNode>; index: Map<string, number> } {
     let c = this.kids.get(p.id);
@@ -202,8 +267,15 @@ export function fileId(): string {
   return key ? `file:${key}` : `name:${figma.root.name}`;
 }
 
-function scopeLabel(s: ScanScope): string {
-  return s === 'selection' ? 'Selection' : s === 'page' ? `Page "${figma.currentPage.name}"` : 'All pages';
+function scopeLabel(opts: ScanOptions, pages: PageNode[]): string {
+  if (opts.scope === 'selection') return 'Selection';
+  return pages.length === 1 ? `Page "${pages[0].name}"` : `${pages.length} pages`;
+}
+
+function topOf(n: BaseNode): BaseNode | null {
+  let q: BaseNode | null = n;
+  while (q && q.parent && q.parent.type !== 'PAGE') q = q.parent;
+  return q;
 }
 
 async function scanNode(
@@ -217,7 +289,7 @@ async function scanNode(
   // Walk up once: visibility, where it lives, and the background stack.
   const ctx = context(node, canvas, cache);
   if (!ctx) return; // hidden ancestor
-  if (opts.componentsOnly && !ctx.inComponent) return;
+  if (opts.look !== 'all' && !ctx.inComponent) return;
   stats.layers++;
 
   const fgs: { paint: SolidPaint; size?: number; large?: boolean }[] = [];
@@ -257,12 +329,12 @@ interface RawRef { paint: SolidPaint | null; opacity: number; canvas?: UsageRef 
 
 /** Background stack (nearest first, until opaque), where the layer lives, and if it is shown at all. */
 function context(node: AnyNode, canvas: UsageRef, cache: ScanCache): { backgrounds: RawRef[]; where: string; inComponent: boolean } | null {
+  if (!node.parent) return null;
+  const anc = cache.ancestry(node.parent);
+  if (anc.hidden || anc.ours) return null;
   const box = node.absoluteBoundingBox;
   const backgrounds: RawRef[] = [];
   let opaque = false;
-  let outerComponent: string | null = null;
-  let outerInstance: string | null = null;
-  let topFrame: string | null = null;
   const push = (n: AnyNode): void => {
     if (opaque) return;
     const r = cache.topFill(n);
@@ -271,13 +343,13 @@ function context(node: AnyNode, canvas: UsageRef, cache: ScanCache): { backgroun
     if (!r.paint || (r.paint.opacity ?? 1) * r.opacity >= 0.999) opaque = true;
   };
 
+  // walk up only until something opaque is behind the layer
   let child: BaseNode = node;
-  let parent = node.parent;
-  while (parent && parent.type !== 'PAGE' && parent.type !== 'DOCUMENT') {
+  let parent: (BaseNode & ChildrenMixin) | null = node.parent;
+  while (!opaque && parent && parent.type !== 'PAGE' && parent.type !== 'DOCUMENT') {
     const p = parent as unknown as AnyNode;
-    if (p.visible === false) return null;
     // shapes painted underneath the layer, inside the same parent
-    if (!opaque && 'children' in p && box) {
+    if ('children' in p && box) {
       const kids = cache.children(p as unknown as BaseNode & ChildrenMixin);
       const idx = kids.index.get(child.id) ?? -1;
       for (let k = idx - 1; k >= 0 && !opaque; k--) {
@@ -289,19 +361,13 @@ function context(node: AnyNode, canvas: UsageRef, cache: ScanCache): { backgroun
       }
     }
     push(p);
-    if (p.type === 'COMPONENT_SET' || (p.type === 'COMPONENT' && p.parent?.type !== 'COMPONENT_SET')) outerComponent = p.name;
-    else if (p.type === 'INSTANCE') outerInstance = p.name;
-    if (p.parent?.type === 'PAGE') {
-      if (p.getPluginData(PLUGIN_DATA_KEY) === '1') return null; // our own printout
-      topFrame = p.name;
-    }
     child = parent;
     parent = parent.parent;
   }
-  const where = outerComponent ?? outerInstance ?? topFrame ?? '';
+  const where = anc.component ?? anc.instance ?? anc.top ?? '';
   // transparent: nothing painted behind the layer; kept per component so a background can be chosen for it
   if (!opaque) backgrounds.push({ paint: null, opacity: 1, canvas: { ...canvas, in: where } });
-  const inComponent = !!(outerComponent || outerInstance) || COMPONENTISH.has(node.type);
+  const inComponent = !!(anc.component || anc.instance) || COMPONENTISH.has(node.type);
   return { backgrounds, where, inComponent };
 }
 

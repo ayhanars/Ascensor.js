@@ -1,12 +1,12 @@
 // Plugin main thread: gathers variables & styles, talks to the UI, and renders the sheet.
 import { assignBrands, DEFAULT_BRANDS, DEFAULT_FALLBACK_BRAND, detectBrand, type BrandSpec } from './lib/classify';
 import { colorRole, defaultA11y, describeHow, DEFAULT_ROLE_PATTERNS, pairBackgrounds, type RolePatterns } from './lib/roles';
-import type { CollectionSummary, Config, MainToUi, PairPreviewItem, UiToMain } from './lib/types';
+import type { CollectionSummary, Config, MainToUi, PageSummary, PairPreviewItem, ScanLook, ScanPrefs, UiToMain } from './lib/types';
 import { created, loadBaseFonts } from './figma/nodes';
 import { CancelledError, Progress, withTimeout } from './figma/progress';
 import { findPreviousOutputs, placeRow, renderSheet, type CollectionData, type ModeInfo } from './figma/render';
 import { Resolver } from './figma/resolve';
-import { scanCounter, scanUsage } from './figma/scan';
+import { fileId, scanCounter, scanUsage } from './figma/scan';
 import { makeUsageContext, type UsageContext } from './figma/usage-pairs';
 import {
   applyBackgrounds, asStore, findChoice, fromJson, mergePairs, summarise, toJson, transparentGroups, USAGE_STORAGE_KEY,
@@ -18,6 +18,18 @@ const LIB_PREFIX = 'lib:';
 const NET_TIMEOUT = 30000;
 
 const post = (msg: MainToUi) => figma.ui.postMessage(msg);
+
+const SCAN_PREFS_KEY = 'variables-printer-scan-prefs-v1';
+/** pages that are rarely worth scanning: covers, archives, changelogs, playgrounds, dividers */
+const SKIP_PAGE = /(^[\s\-–—_=.*•·]*$)|cover|thumbnail|archiv|deprecated|changelog|release ?notes|playground|sandbox|scratch|\bwip\b|\bold\b|graveyard|trash|^-{2,}|^—/i;
+
+function pageList(): PageSummary[] {
+  return figma.root.children.map((p) => ({ id: p.id, name: p.name, skipByDefault: SKIP_PAGE.test(p.name) }));
+}
+
+async function readScanPrefs(): Promise<Record<string, ScanPrefs>> {
+  try { return ((await figma.clientStorage.getAsync(SCAN_PREFS_KEY)) as Record<string, ScanPrefs>) ?? {}; } catch { return {}; }
+}
 
 async function readUsage(): Promise<UsageStore> {
   try { return asStore(await figma.clientStorage.getAsync(USAGE_STORAGE_KEY)); } catch { return asStore(null); }
@@ -140,6 +152,9 @@ async function init(): Promise<void> {
     defaultRoles: DEFAULT_ROLE_PATTERNS,
     defaultFallbackBrand: DEFAULT_FALLBACK_BRAND,
     usage: summarise(await readUsage()),
+    pages: pageList(),
+    currentPageId: figma.currentPage.id,
+    scanPrefs: (await readScanPrefs())[fileId()] ?? null,
   });
   // Libraries arrive separately so a slow network never blocks the panel.
   try {
@@ -309,8 +324,13 @@ async function backgroundChoices(file: UsageFile, progress: Progress): Promise<B
 }
 
 /** Scans layers for text / icon on background combinations; the result is exported as JSON. */
-async function scan(scope: 'selection' | 'page' | 'file', componentsOnly: boolean): Promise<void> {
+async function scan(scope: 'pages' | 'selection', pageIds: string[], look: ScanLook): Promise<void> {
   if (active) return;
+  try {
+    const prefs = await readScanPrefs();
+    prefs[fileId()] = { pageIds, look };
+    await figma.clientStorage.setAsync(SCAN_PREFS_KEY, prefs);
+  } catch { /* remembering the choice is optional */ }
   const started = Date.now();
   const warnings: string[] = [];
   created.count = 0;
@@ -318,7 +338,7 @@ async function scan(scope: 'selection' | 'page' | 'file', componentsOnly: boolea
   const progress = new Progress((s) => post({ type: 'progress', ...s }), () => scanCounter.layers, 50);
   active = progress;
   try {
-    const { file, stats } = await scanUsage({ scope, componentsOnly }, progress, warnings);
+    const { file, stats } = await scanUsage({ scope, pageIds, look }, progress, warnings);
     progress.setSpan(95, 100, 1);
     await progress.phaseStart('Step 4 of 4 · Listing colour variables for transparent layers', 'this file and its libraries');
     const choices = await backgroundChoices(file, progress);
@@ -422,7 +442,7 @@ figma.ui.onmessage = async (msg: UiToMain) => {
     else if (msg.type === 'generate') await generate(msg.config);
     else if (msg.type === 'stop') { if (active) active.cancelled = true; }
     else if (msg.type === 'preview-pairs') await previewPairs(msg.id, msg.roles);
-    else if (msg.type === 'scan-usage') await scan(msg.scope, msg.componentsOnly);
+    else if (msg.type === 'scan-usage') await scan(msg.scope, msg.pageIds ?? [], msg.look ?? 'components');
     else if (msg.type === 'export-usage') exportUsage(msg.background, msg.perComponent);
     else if (msg.type === 'import-usage') await importUsage(msg.files);
     else if (msg.type === 'clear-usage') await clearUsage(msg.id);

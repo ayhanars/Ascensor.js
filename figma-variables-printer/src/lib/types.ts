@@ -90,13 +90,28 @@ export type UiToMain =
   /** show how a local collection's text/icon colours would be paired */
   | { type: 'preview-pairs'; id: string; roles: RolePatterns }
   /** find the colour combinations used in layers and remember them for printing */
-  | { type: 'scan-usage'; scope: 'selection' | 'page' | 'file'; componentsOnly: boolean }
+  | { type: 'scan-usage'; scope: 'pages' | 'selection'; pageIds: string[]; look: ScanLook }
   /** build the JSON of the last scan; `background` / `perComponent` are typed variable names, 'none' = leave unscored */
   | { type: 'export-usage'; background: string; perComponent: Record<string, string> }
   /** load exported JSON files for printing */
   | { type: 'import-usage'; files: { name: string; text: string }[] }
   /** forget loaded combinations: one file, or all when id is omitted */
   | { type: 'clear-usage'; id?: string };
+
+/** components: main components only (fastest) · instances: also placed copies · all: every layer */
+export type ScanLook = 'components' | 'instances' | 'all';
+
+export interface PageSummary {
+  id: string;
+  name: string;
+  /** looks like a cover, archive, changelog or divider page */
+  skipByDefault: boolean;
+}
+
+export interface ScanPrefs {
+  pageIds: string[];
+  look: ScanLook;
+}
 
 export interface PairPreviewItem {
   name: string;
@@ -120,7 +135,9 @@ export interface ProgressPayload {
 }
 
 export type MainToUi =
-  | { type: 'ready'; fileName: string; collections: CollectionSummary[]; styles: StyleCounts; savedConfig: Partial<Config> | null; defaultRoles: RolePatterns; defaultFallbackBrand: string; usage: UsageFileSummary[] }
+  | { type: 'ready'; fileName: string; collections: CollectionSummary[]; styles: StyleCounts; savedConfig: Partial<Config> | null; defaultRoles: RolePatterns; defaultFallbackBrand: string; usage: UsageFileSummary[];
+    /** pages of this file, for choosing what to scan; currentPageId is the open page */
+    pages: PageSummary[]; currentPageId: string; scanPrefs: ScanPrefs | null }
   | { type: 'usage'; files: UsageFileSummary[]; errors?: string[] }
   | {
     type: 'scan-done'; file: UsageFileSummary; layers: number; sightings: number; unbound: number; noBackground: number; warnings: string[]; seconds: number;
