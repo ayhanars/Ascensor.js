@@ -247,25 +247,122 @@ function renderOverview(input: RenderInput): FrameNode {
     add(line, pill(c.a11y ? 'accessibility checked' : 'no accessibility check', c.a11y ? PASS : SURFACE_2, c.a11y ? WHITE : MUTED));
   }
 
-  const a11y = add(root, frame('How to read the accessibility results', { gap: 10 }), 640);
-  add(a11y, text('How the accessibility check works', { size: 11, weight: 'Semi Bold', color: MUTED, upper: true }));
-  const rules = input.usage ? [
-    `Pairs come from real layers: ${input.usage.files.length} scanned file${input.usage.files.length === 1 ? '' : 's'} (${input.usage.files.map((f) => f.name).join(', ')}), ${input.usage.pairCount} text / icon on background combinations.`,
-    'For every text and icon layer the plugin read the colour variable of its fill and what is painted behind it: a shape underneath or the fill of a parent frame.',
-    'Each combination is scored in every mode of the collection (e.g. Light, Dark, Comdirect Light, Comdirect Dark), so a pair that works in Light but fails in Dark shows up.',
-    'Text needs 4.5:1 (WCAG 1.4.3, AA), or 3:1 when every use is large text (24 px, or 18.66 px bold). Icons need 3:1 (WCAG 1.4.11). Disabled tokens are shown but exempt.',
-    'A background without a variable is printed with its hex value and "(no variable)": it does not change between modes.',
-    'Colours with no layer found in the scanned files are listed as not found instead of being scored.',
-  ] : [
-    'Only semantic collections are checked. Global and primitive tokens are printed without scores, because a raw palette colour has no fixed background.',
-    'Each colour is recognised as text, icon or background from its name (e.g. text/…, icon/…, bg/…, surface/…).',
-    'Text and icons are checked against the backgrounds they are meant for, in the same brand mode: "text/on-brand" is checked on "bg/brand", "text/inverse" on "bg/inverse", and plain text such as "text/default" on all other backgrounds.',
-    'Text needs 4.5:1 (WCAG 1.4.3, AA). Icons need 3:1 (WCAG 1.4.11, non-text). Disabled tokens are shown but exempt.',
-    'Each cell shows the worst pairs first. The chip previews the real combination.',
-  ];
-  for (const r of rules) add(a11y, text(`•  ${r}`, { size: 12, color: INK, lineHeight: 18 }), 'FILL');
+  const W_TEXT = 760;
+  const sectionTitle = (parent: FrameNode, title: string, intro?: string) => {
+    add(parent, text(title, { size: 18, weight: 'Semi Bold' }));
+    if (intro) add(parent, text(intro, { size: 12, color: MUTED, lineHeight: 18 }), 'FILL');
+  };
 
-  const legend = add(root, frame('Legend', { dir: 'HORIZONTAL', gap: 24, wrap: true }), 640);
+  // 1 · How to read the sheet
+  const read = add(root, frame('How to read this sheet', { gap: 10 }), W_TEXT);
+  sectionTitle(read, 'How to read this sheet');
+  const steps = [
+    'Every variable collection has its own frame, to the right of this one. Text styles, effect styles and colour styles follow.',
+    'In a collection, each row is a token and each column is a mode. The coloured band above the columns shows which brand a mode belongs to.',
+    'A colour cell shows, from top to bottom: the swatch, the token it links to (↳), the hex value, and then the contrast checks.',
+    'Each contrast check is one line: a preview of the real combination, the background it was found on, where it is used, the result and the APCA Lc value.',
+    'Checks are sorted with failures first, then from the lowest contrast to the highest.',
+  ];
+  steps.forEach((t, k) => add(read, text(`${k + 1}.  ${t}`, { size: 12, color: INK, lineHeight: 18 }), 'FILL'));
+
+  // 2 · Rules
+  const rules = add(root, frame('Accessibility rules', { gap: 10 }), W_TEXT);
+  sectionTitle(rules, 'Accessibility rules (WCAG 2.2)', 'The contrast ratio compares the lightness of two colours. It runs from 1:1 (the same colour) to 21:1 (black on white).');
+  const rt = add(rules, frame('Rules table', { gap: 0, stroke: BORDER, radius: 8, clip: true }), 'FILL');
+  const ruleRows: [string, string, string, string][] = [
+    ['What', 'Needs at least', 'Better', 'Rule'],
+    ['Text', '4.5 : 1 (AA)', '7 : 1 (AAA)', 'WCAG 1.4.3 and 1.4.6'],
+    ['Large text: 24 px and up, or 18.66 px and up in bold', '3 : 1 (AA)', '4.5 : 1 (AAA)', 'WCAG 1.4.3 and 1.4.6'],
+    ['Icons and other non-text graphics', '3 : 1', '', 'WCAG 1.4.11'],
+    ['Disabled and decorative tokens', 'no minimum', '', 'exempt in WCAG, shown for reference'],
+  ];
+  ruleRows.forEach((r, k) => {
+    const row = tableRow(rt, { header: k === 0 });
+    [300, 150, 130, 180].forEach((w, j) => add(cell(row, w, r[j] || '—'), text(r[j], { size: 12, weight: k === 0 ? 'Semi Bold' : 'Regular', color: k === 0 ? MUTED : INK }), 'FILL'));
+  });
+
+  // 3 · Where the pairs come from
+  const src = add(root, frame('Where the pairs come from', { gap: 8 }), W_TEXT);
+  const bullets = input.usage ? [
+    `From real layers: ${input.usage.files.length} combination file${input.usage.files.length === 1 ? '' : 's'} (${input.usage.files.map((f) => f.name).join(', ')}), ${input.usage.pairCount} text / icon on background combinations.`,
+    'The scan read, for every text and icon layer, the colour variable on it and what is painted behind it: a shape underneath, or the fill of a parent frame.',
+    'Each combination is checked in every mode of the collection, so a pair that works in Light but fails in Dark shows up.',
+    input.usage.skipRaw ? 'Backgrounds that are only a hex value (no variable) are skipped. A see-through hex layer over a real background is checked on that background.' : 'Backgrounds that are only a hex value (no variable) are checked too; they do not change between modes.',
+    'Text and icon colours that no scanned layer uses are listed under "Not checked" at the end of the collection.',
+  ] : [
+    'Guessed from token names: "text/on-brand" is checked on "bg/brand", "text/inverse" on "bg/inverse", plain text such as "text/default" on the general backgrounds.',
+    'For checks based on how the colours are really used, scan the library files in the plugin (Scan library tab) and load the JSON files when printing.',
+    'Only semantic collections are checked. Global and primitive tokens have no fixed background, so they are printed without scores.',
+  ];
+  sectionTitle(src, 'Where the pairs come from');
+  for (const t of bullets) add(src, text(`•  ${t}`, { size: 12, color: INK, lineHeight: 18 }), 'FILL');
+
+  // 4 · Glossary: every mark used on the sheet, shown as it appears
+  const glo = add(root, frame('What the labels mean', { gap: 10 }), W_TEXT);
+  sectionTitle(glo, 'What the labels mean', 'Each label is shown the way it appears on the sheet.');
+  const gt = add(glo, frame('Glossary', { gap: 0, stroke: BORDER, radius: 8, clip: true }), 'FILL');
+  const SAMPLE_W = 220, EXPLAIN_W = W_TEXT - SAMPLE_W;
+  const group = (title: string) => {
+    const r = tableRow(gt, { header: true });
+    const c = cell(r, W_TEXT, title);
+    c.paddingTop = 10; c.paddingBottom = 6;
+    add(c, text(title, { size: 10, weight: 'Semi Bold', color: MUTED, upper: true }));
+  };
+  const entry = (sample: () => SceneNode | SceneNode[], term: string, meaning: string) => {
+    const r = tableRow(gt);
+    const sc = cell(r, SAMPLE_W, `sample · ${term}`);
+    sc.layoutMode = 'HORIZONTAL'; sc.counterAxisAlignItems = 'CENTER'; sc.itemSpacing = 6; sc.layoutWrap = 'WRAP';
+    const s = sample();
+    for (const n of Array.isArray(s) ? s : [s]) add(sc, n);
+    const ec = cell(r, EXPLAIN_W, `meaning · ${term}`);
+    add(ec, text(term, { size: 12, weight: 'Semi Bold' }), 'FILL');
+    add(ec, text(meaning, { size: 12, color: MUTED, lineHeight: 17 }), 'FILL');
+  };
+  const lvl = (label: string, c: RGBA01) => pill(label, c, c === SURFACE_2 ? MUTED : WHITE);
+  const dark = { r: 0.07, g: 0.07, b: 0.07, a: 1 };
+  const light = { r: 1, g: 1, b: 1, a: 1 };
+
+  group('Results for text');
+  entry(() => lvl('8.20 · AAA', LEVEL_COLORS.AAA), 'AAA', 'Contrast 7:1 or more. The highest WCAG level for normal text.');
+  entry(() => lvl('5.10 · AA', LEVEL_COLORS.AA), 'AA', 'Contrast 4.5:1 or more. The level most guidelines require for normal text.');
+  entry(() => lvl('3.54 · AA large', LEVEL_COLORS.AA18), 'AA large', 'Contrast between 3:1 and 4.5:1. Enough for large text only (24 px, or 18.66 px bold), not for normal text.');
+  entry(() => [lvl('7.40 · Pass large', PASS), lvl('1.13 · Fail large', LEVEL_COLORS.FAIL)], 'Pass large / Fail large', 'Every use of this pair was large text, so it needs 3:1.');
+  entry(() => lvl('2.10 · Fail', LEVEL_COLORS.FAIL), 'Fail', 'Below the minimum for this use: 4.5:1 for normal text, 3:1 for large text and icons.');
+  entry(() => lvl('1.60 · exempt', SURFACE_2), 'exempt', 'Disabled or decorative token. WCAG sets no minimum, so it never counts as a failure; the ratio is shown for reference.');
+  group('Results for icons');
+  entry(() => [lvl('4.20 · Pass', PASS), lvl('2.40 · Fail', LEVEL_COLORS.FAIL)], 'Pass / Fail', 'Icons and other non-text graphics need 3:1 (WCAG 1.4.11). They have no AA / AAA levels.');
+  group('Numbers');
+  entry(() => text('4.52', { size: 13, weight: 'Semi Bold' }), 'Contrast ratio', 'The WCAG contrast ratio, from 1 (no contrast) to 21 (black on white). Higher is easier to read.');
+  entry(() => [text('Lc 76', { size: 10, mono: true, color: MUTED }), text('Lc -83', { size: 10, mono: true, color: MUTED })],
+    'Lc (APCA lightness contrast)',
+    'A newer way to measure contrast (APCA, planned for WCAG 3). It is informative only and never decides pass or fail here. Positive: dark text on a light background; negative: light text on a dark one. Read the number without its sign: 90 is ideal for body text, 75 the minimum for body text, 60 for large or bold text, 45 for headlines and icons, 30 the minimum for any text. Shown faint when under 45.');
+  group('The contrast line');
+  entry(() => [pairChip(dark, light, 'text'), pairChip(light, dark, 'text')], 'Aa preview', 'The text colour on its background, as it really looks.');
+  entry(() => pairChip(dark, light, 'icon'), 'Dot preview', 'An icon colour on its background.');
+  entry(() => text('text 14 px · Card, Button +3', { size: 9, color: FAINT }), 'Where it is used', 'Text or icon, the smallest text size found, and the components the combination was found in. "+3" means three more components.');
+  entry(() => text('page (assumed)', { size: 10, color: MUTED }), '(assumed)', 'The layer had nothing painted behind it in its component, so the background chosen in the plugin when scanning (for example color-background-page) was used.');
+  entry(() => text('#FFFFFF 15% (no variable) over brand', { size: 10, color: MUTED }), '(no variable) / over', 'A background that is a plain hex value instead of a token. "over" means a see-through layer on top of another background; both are combined for the check.');
+  group('Colour cells');
+  entry(() => [text('↳ Light / color', { size: 10, color: MUTED }), text('inverse-01', { size: 12, weight: 'Semi Bold' })], '↳ linked token', 'The token this colour links to in this mode (its folder path in grey, its name in bold). Its hex value follows below.');
+  entry(() => text('→ opacity/50 (opacity)', { size: 10, color: MUTED }), '→ further links', 'Tokens followed after the first link, up to the final value.');
+  entry(() => text('Found 182× · text on 5, icon on 3 backgrounds', { size: 10, color: MUTED }), 'Found …×', 'How often the colour was found in the scanned layers, and on how many different backgrounds as text and as icon.');
+  entry(() => text('not found in the scanned files', { size: 10, color: LEVEL_COLORS.AA18 }), 'not found', 'No scanned layer uses this text or icon colour, so it has no checks.');
+  entry(() => text('2 on hex-only backgrounds, skipped', { size: 10, color: FAINT }), 'skipped', 'Found only on a plain hex background (often a fill added to make a component visible on the page), so not checked.');
+  entry(() => pill('hidden', SURFACE_2, MUTED), 'hidden', 'The token is hidden from publishing in the library.');
+  group('Brands and modes');
+  entry(() => {
+    const out: SceneNode[] = [];
+    for (const b of brandsSeen.values()) out.push(brandPill(b, 11));
+    if (!out.length) out.push(text('—', { size: 11, color: MUTED }));
+    return out;
+  }, 'Brand band', 'The band above the mode columns groups the modes by brand. A mode without a brand word in its name gets the fallback brand, unless another brand, both brands or no brand is chosen for it in the plugin.');
+  group('Other tokens');
+  entry(() => { const bar = frame('bar', { dir: 'NONE', fill: { ...ACCENT, a: 0.85 }, radius: 2 }); bar.resize(64, 8); return bar; }, 'Bar', 'Spacing and size tokens, drawn to scale in pixels.');
+  entry(() => { const sq = frame('radius', { dir: 'NONE', fill: SURFACE_2, stroke: { r: 0, g: 0, b: 0, a: 0.25 } }); sq.resize(28, 28); sq.cornerRadius = 8; return sq; }, 'Rounded square', 'Corner radius tokens.');
+  entry(() => opacityPreview(0.4), 'Opacity preview', 'A layer at the token\u2019s opacity over a checkerboard and a dark circle, so you can see how much shows through.');
+
+  // 5 · Colour legend
+  const legend = add(root, frame('Legend', { dir: 'HORIZONTAL', gap: 24, wrap: true }), W_TEXT);
   const wcag = add(legend, frame('WCAG', { gap: 6 }));
   add(wcag, text('Text (WCAG 2.2 ratio)', { size: 11, weight: 'Semi Bold', color: MUTED, upper: true }));
   const wrow = add(wcag, frame('levels', { dir: 'HORIZONTAL', gap: 6, crossAlign: 'CENTER' }));
@@ -281,7 +378,7 @@ function renderOverview(input: RenderInput): FrameNode {
   if (config.contrast.showApca) {
     const apca = add(legend, frame('APCA', { gap: 6 }));
     add(apca, text('APCA Lc (informative)', { size: 11, weight: 'Semi Bold', color: MUTED, upper: true }));
-    add(apca, text('|Lc| 75 body · 60 large · 45 non-text', { size: 11, color: MUTED }));
+    add(apca, text('|Lc| 90 ideal · 75 body · 60 large · 45 icons', { size: 11, color: MUTED }));
   }
   return root;
 }

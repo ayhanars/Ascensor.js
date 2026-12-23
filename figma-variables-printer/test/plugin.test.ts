@@ -168,7 +168,8 @@ test('other sections still print', () => {
   has('linear gradient · #FFCC33 → #002E3C'); has('↳ color ← colour/brand/primary');
   // colour styles use the same pairing: Text/Default (#111) on Background/Page (#fff)
   has('Accessibility: 1 pairs checked · 1 pass · 0 fail'); has('18.88 · AAA');
-  has('How the accessibility check works');
+  has('How to read this sheet'); has('Accessibility rules (WCAG 2.2)'); has('What the labels mean');
+  has('Lc (APCA lightness contrast)'); has('(assumed)'); has('exempt'); has('Large text: 24 px and up, or 18.66 px and up in bold');
   const done = lastOfType('done');
   assert.ok(done.checks > 10 && done.failures > 0, JSON.stringify({ checks: done.checks, failures: done.failures }));
   assert.ok(done.warnings.some((w: string) => w.includes('colour/bg/broken')));
