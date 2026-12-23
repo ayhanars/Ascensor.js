@@ -507,9 +507,9 @@ async function renderTable(
 function renderNameCell(row: FrameNode, v: Variable, path: ReturnType<typeof splitPath>, showMeta: boolean, model?: A11yModel<Variable>, usage?: UsageContext): void {
   const c = cell(row, NAME_W, v.name);
   if (path.group) add(c, text(path.group, { size: 10, color: FAINT }), 'FILL');
-  const nameRow = add(c, frame('name', { dir: 'HORIZONTAL', gap: 6, crossAlign: 'CENTER', wrap: true }), 'FILL');
-  add(nameRow, text(path.leaf, { weight: 'Semi Bold', size: 13 }));
-  if (v.hiddenFromPublishing) add(nameRow, pill('hidden', SURFACE_2, MUTED));
+  // the name wraps inside the column, so long token names never run into the first mode
+  add(c, text(path.leaf, { weight: 'Semi Bold', size: 13 }), 'FILL');
+  if (v.hiddenFromPublishing) add(c, pill('hidden', SURFACE_2, MUTED));
   if (model && usage) {
     const all = pairsFor(usage, v);
     const sp = scoredPairsFor(usage, v);
@@ -557,9 +557,11 @@ function renderNameCell(row: FrameNode, v: Variable, path: ReturnType<typeof spl
 function colorValueLines(c: FrameNode, color: RGBA01 | null, resolved: Resolved): void {
   const hex = color ? `${toHex(color)}${color.a < 1 ? `  ${Math.round(color.a * 100)}%` : ''}` : '—';
   if (resolved.chain.length) {
-    const linked = add(c, frame('linked token', { dir: 'HORIZONTAL', gap: 4, crossAlign: 'CENTER', wrap: true }), 'FILL');
-    add(linked, text('↳', { size: 12, color: MUTED }));
-    add(linked, text(resolved.chain[0], { size: 12, weight: 'Semi Bold' }));
+    // folder path small, token name bold; both wrap inside the column so long names never overlap
+    const linked = add(c, frame('linked token', { gap: 1 }), 'FILL');
+    const { group, leaf } = splitPath(resolved.chain[0]);
+    add(linked, text(group ? `↳ ${group}` : '↳', { size: 10, color: MUTED }), 'FILL');
+    add(linked, text(leaf, { size: 12, weight: 'Semi Bold' }), 'FILL');
     if (resolved.chain.length > 1) add(c, text(`→ ${resolved.chain.slice(1).join(' → ')}`, { size: 10, color: MUTED }), 'FILL');
     add(c, text(hex, { mono: true, size: 10, color: MUTED }));
   } else {

@@ -145,10 +145,22 @@ test('global / primitive collection prints values without accessibility scores',
 test('other sections still print', () => {
   const all = sheets().flatMap(texts);
   const has = (s: string) => assert.ok(all.some((t) => t.includes(s)), `expected "${s}"`);
-  has('colour/yellow/500'); has('→ opacity/50 (opacity)'); has('#111111  50%');
+  has('↳ colour / yellow'); has('→ opacity/50 (opacity)'); has('#111111  50%');
   // the linked token comes first, its hex value after it
   const primary = texts(cellOf(sheet('Brand'), 'colour/brand/primary · Commerzbank'));
-  assert.deepEqual(primary.slice(0, 3), ['↳', 'colour/yellow/500', '#FFCC33']);
+  assert.deepEqual(primary.slice(0, 3), ['↳ colour / yellow', '500', '#FFCC33']);
+  // long names wrap inside the column instead of running into the next one
+  const nameCell = cellOf(sheet('Brand'), 'colour/brand/primary');
+  const leaf = nameCell.children.find((n) => (n as any).characters === 'primary')!;
+  assert.equal(leaf.layoutSizingHorizontal, 'FILL', 'token names wrap in the name column');
+  assert.equal((leaf as any).textAutoResize, 'HEIGHT');
+  for (const linked of sheet('Brand').findAll((n) => n.name === 'linked token')) {
+    assert.equal(linked.layoutSizingHorizontal, 'FILL');
+    for (const t of linked.children) {
+      assert.equal(t.layoutSizingHorizontal, 'FILL');
+      assert.equal((t as any).textAutoResize, 'HEIGHT');
+    }
+  }
   has('Spacing · '); has('Radius · '); has('Sizes · '); has('bar clipped at'); has('Gotham'); has('true'); has('hidden');
   has('Main brand accent'); has('--color-brand-primary'); has('1 motion (easing / timing) variable not printed.');
   has('Large text · 3:1'); has('Body text · 4.5:1'); has('↳ fontSize ← font/size/h1'); has('↳ fontFamily ← font/family/heading');
