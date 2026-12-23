@@ -15,7 +15,7 @@ import {
 } from './nodes';
 import { CancelledError, withTimeout, type Progress } from './progress';
 import {
-  backgroundColor, onCanvasOnly, onComplex, pairsFor, stackLabel, usageRequirement, whereLabel, type UsageContext,
+  backgroundColor, pairsFor, scoredPairsFor, stackLabel, usageRequirement, whereLabel, type UsageContext,
 } from './usage-pairs';
 import type { UsagePair } from '../lib/usage';
 
@@ -64,7 +64,6 @@ const W = { color: 3, cell: 1, matrixCell: 1, text: 4, effect: 3, paint: 2 };
 const NAME_W = 280;
 type PrintableType = 'COLOR' | 'FLOAT' | 'STRING' | 'BOOLEAN';
 const COL_W: Record<PrintableType, number> = { COLOR: 300, FLOAT: 220, STRING: 240, BOOLEAN: 140 };
-const MAX_PAIRS_SHOWN = 4;
 const PASS = LEVEL_COLORS.AA;
 
 // ---------------------------------------------------------------------------
@@ -512,13 +511,16 @@ function renderNameCell(row: FrameNode, v: Variable, path: ReturnType<typeof spl
   add(nameRow, text(path.leaf, { weight: 'Semi Bold', size: 13 }));
   if (v.hiddenFromPublishing) add(nameRow, pill('hidden', SURFACE_2, MUTED));
   if (model && usage) {
-    const found = pairsFor(usage, v);
+    const all = pairsFor(usage, v);
+    const sp = scoredPairsFor(usage, v);
+    const found = sp.scored;
     const r = model.role.get(v);
-    if (found.length) {
+    if (all.length) {
       const asText = found.filter((p) => p.role === 'text').length, asIcon = found.length - asText;
-      const uses = found.reduce((n, p) => n + p.count, 0);
+      const uses = all.reduce((n, p) => n + p.count, 0);
       const kinds = [asText ? `text on ${asText}` : '', asIcon ? `icon on ${asIcon}` : ''].filter(Boolean).join(', ');
-      add(c, text(`Found ${uses}× · ${kinds} background${found.length === 1 ? '' : 's'}${isExempt(v.name) ? ' · disabled, exempt' : ''}`, { size: 10, color: MUTED }), 'FILL');
+      add(c, text(`Found ${uses}×${kinds ? ` · ${kinds} background${found.length === 1 ? '' : 's'}` : ''}${isExempt(v.name) ? ' · disabled, exempt' : ''}`, { size: 10, color: MUTED }), 'FILL');
+      if (sp.raw.length) add(c, text(`${sp.raw.length} on hex-only backgrounds, skipped`, { size: 10, color: FAINT }), 'FILL');
     } else if (r === 'text' || r === 'icon') {
       add(c, text(`${roleLabel(r)} · not found in the scanned files`, { size: 10, color: LEVEL_COLORS.AA18 }), 'FILL');
     } else if (r === 'border') {
@@ -546,6 +548,24 @@ function renderNameCell(row: FrameNode, v: Variable, path: ReturnType<typeof spl
   if (v.description) add(c, text(v.description, { size: 11, color: MUTED }), 'FILL');
   const web = v.codeSyntax?.WEB;
   if (web) add(c, text(web, { size: 10, mono: true, color: MUTED }), 'FILL');
+}
+
+/**
+ * The token a colour links to comes first (e.g. "Light/color-inverse-01"), then any further links,
+ * then the hex value in smaller type. A colour without a link shows its hex value first.
+ */
+function colorValueLines(c: FrameNode, color: RGBA01 | null, resolved: Resolved): void {
+  const hex = color ? `${toHex(color)}${color.a < 1 ? `  ${Math.round(color.a * 100)}%` : ''}` : '—';
+  if (resolved.chain.length) {
+    const linked = add(c, frame('linked token', { dir: 'HORIZONTAL', gap: 4, crossAlign: 'CENTER', wrap: true }), 'FILL');
+    add(linked, text('↳', { size: 12, color: MUTED }));
+    add(linked, text(resolved.chain[0], { size: 12, weight: 'Semi Bold' }));
+    if (resolved.chain.length > 1) add(c, text(`→ ${resolved.chain.slice(1).join(' → ')}`, { size: 10, color: MUTED }), 'FILL');
+    add(c, text(hex, { mono: true, size: 10, color: MUTED }));
+  } else {
+    add(c, text(hex, { mono: true, size: 12, color: color ? INK : MUTED }));
+  }
+  if (resolved.error) add(c, text(`⚠ ${resolved.error}`, { size: 10, color: LEVEL_COLORS.FAIL }), 'FILL');
 }
 
 function aliasLine(c: FrameNode, resolved: Resolved): void {
@@ -609,7 +629,7 @@ function pairChip(fg: RGBA01, bg: RGBA01, role: 'text' | 'icon'): FrameNode {
 
 function renderPairs(c: FrameNode, fg: RGBA01, role: 'text' | 'icon', results: PairResult[], showApca: boolean): void {
   const list = add(c, frame('Contrast', { gap: 4 }), 'FILL');
-  for (const r of results.slice(0, MAX_PAIRS_SHOWN)) {
+  for (const r of results) {
     const line = add(list, frame(`on ${r.name}`, { dir: 'HORIZONTAL', gap: 6, crossAlign: 'CENTER' }), 'FILL');
     add(line, pairChip(fg, r.bg, r.role ?? role));
     if (r.sub) {
@@ -622,7 +642,6 @@ function renderPairs(c: FrameNode, fg: RGBA01, role: 'text' | 'icon', results: P
     add(line, pill(r.label, r.color, r.color === SURFACE_2 ? MUTED : WHITE));
     if (showApca) add(line, text(`Lc ${Math.round(r.lc)}`, { size: 9, mono: true, color: apcaLevel(r.lc) === 'FAIL' ? FAINT : MUTED }));
   }
-  if (results.length > MAX_PAIRS_SHOWN) add(list, text(`+ ${results.length - MAX_PAIRS_SHOWN} more, all ${results.every((r) => r.pass) ? 'passing' : 'listed worst first'}`, { size: 10, color: FAINT }));
 }
 
 function tally(stats: Stats | undefined, results: PairResult[], exempt: boolean, modeId: string): void {
@@ -651,14 +670,7 @@ async function renderColorCell(
       sw.fills = [solid(color)];
     }
   }
-  const valueRow = add(c, frame('value', { dir: 'HORIZONTAL', gap: 8, crossAlign: 'CENTER' }), 'FILL');
-  if (color) {
-    add(valueRow, text(toHex(color), { mono: true, size: 12 }));
-    if (color.a < 1) add(valueRow, text(`${Math.round(color.a * 100)}%`, { mono: true, size: 11, color: MUTED }));
-  } else {
-    add(valueRow, text('—', { mono: true, size: 12, color: MUTED }));
-  }
-  aliasLine(c, resolved);
+  colorValueLines(c, color, resolved);
 
   if (opts.usage && color) {
     await renderUsagePairs(c, v, mode, data, color, input, opts.usage, opts.stats);
@@ -697,13 +709,40 @@ function renderNumberCell(c: FrameNode, resolved: Resolved, category: NumberCate
       line.resize(80, Math.min(Math.max(n, 0.5), 16));
       add(c, line);
     } else if (category === 'opacity') {
-      const sq = frame('opacity', { dir: 'NONE', fill: INK, stroke: { r: 0, g: 0, b: 0, a: 0.25 }, radius: 4 });
-      sq.resize(40, 40);
-      sq.opacity = Math.min(1, Math.max(0, n <= 1 ? n : n / 100));
-      add(c, sq);
+      const o = Math.min(1, Math.max(0, n <= 1 ? n : n / 100));
+      add(c, opacityPreview(o));
+      add(c, text(`${formatNumber(Math.round(o * 1000) / 10)}% opaque`, { size: 10, color: MUTED }));
     }
   }
   aliasLine(c, resolved);
+}
+
+/** A checkerboard and a dark object behind a layer at the token's opacity, so the level is visible. */
+function opacityPreview(o: number): FrameNode {
+  const W = 120, H = 44, S = 8;
+  const box = frame('opacity preview', { dir: 'NONE', fill: WHITE, radius: 6, clip: true, stroke: { r: 0, g: 0, b: 0, a: 0.15 } });
+  box.resize(W, H);
+  const checks = frame('checkerboard', { dir: 'NONE' });
+  checks.resize(W, H);
+  box.appendChild(checks);
+  for (let y = 0; y < H; y += S) {
+    for (let x = ((y / S) % 2) * S; x < W; x += 2 * S) {
+      const sq = frame('check', { dir: 'NONE', fill: { r: 0.85, g: 0.85, b: 0.85, a: 1 } });
+      sq.resize(S, S);
+      checks.appendChild(sq);
+      sq.x = x; sq.y = y;
+    }
+  }
+  const object = frame('object behind', { dir: 'NONE', fill: INK, radius: 14 });
+  object.resize(28, 28);
+  box.appendChild(object);
+  object.x = 14; object.y = (H - 28) / 2;
+  const layer = frame('layer at this opacity', { dir: 'NONE', fill: ACCENT, radius: 4 });
+  layer.resize(72, H - 12);
+  box.appendChild(layer);
+  layer.x = 30; layer.y = 6;
+  layer.opacity = o;
+  return box;
 }
 
 function renderStringCell(c: FrameNode, resolved: Resolved): void {
@@ -812,7 +851,7 @@ async function renderContrastMatrices(section: FrameNode, data: CollectionData, 
 // ---------------------------------------------------------------------------
 function usedBackgrounds(usage: UsageContext, fg: Variable): Set<Variable> {
   const out = new Set<Variable>();
-  for (const p of pairsFor(usage, fg)) {
+  for (const p of scoredPairsFor(usage, fg).scored) {
     const near = p.bg[0];
     const v = near?.key ? usage.varByKey.get(near.key) : undefined;
     if (v) out.add(v);
@@ -823,7 +862,7 @@ function usedBackgrounds(usage: UsageContext, fg: Variable): Set<Variable> {
 async function renderUsagePairs(
   c: FrameNode, v: Variable, mode: ModeInfo, data: CollectionData, color: RGBA01, input: RenderInput, usage: UsageContext, stats?: Stats,
 ): Promise<void> {
-  const found = pairsFor(usage, v).filter((p) => !onCanvasOnly(p) && !onComplex(p));
+  const found = scoredPairsFor(usage, v).scored;
   if (!found.length) return;
   const shown = { collectionId: data.collection.id, modeId: mode.modeId, name: mode.name };
   const exempt = isExempt(v.name);
@@ -857,15 +896,17 @@ function renderUsageNotes(
     .sort((a, b) => naturalCompare(a.name, b.name));
   const canvasOnly: string[] = [];
   const complex: string[] = [];
+  const rawOnly: string[] = [];
+  let rawSkipped = 0;
   for (const v of colors) {
-    const list = pairsFor(usage, v);
-    if (!list.length) continue;
-    const scored = list.filter((p) => !onCanvasOnly(p) && !onComplex(p));
-    if (scored.length) continue;
-    if (list.some(onComplex)) complex.push(`${v.name}  ·  ${list.filter(onComplex).map(whereLabel).join('; ')}`);
-    else canvasOnly.push(`${v.name}  ·  ${list.map(whereLabel).join('; ')}`);
+    const sp = scoredPairsFor(usage, v);
+    rawSkipped += sp.raw.length;
+    if (sp.scored.length || !pairsFor(usage, v).length) continue;
+    if (sp.raw.length) rawOnly.push(`${v.name}  ·  ${sp.raw.map((p) => `${stackLabel(p.bg)} in ${whereLabel(p)}`).join('; ')}`);
+    else if (sp.complex.length) complex.push(`${v.name}  ·  ${sp.complex.map(whereLabel).join('; ')}`);
+    else canvasOnly.push(`${v.name}  ·  ${sp.canvas.map(whereLabel).join('; ')}`);
   }
-  if (showLists && (notFound.length || canvasOnly.length || complex.length)) {
+  if (showLists && (notFound.length || canvasOnly.length || complex.length || rawOnly.length)) {
     const block = add(section, frame('Not checked', { gap: 8 }), 760);
     add(block, text('Not checked', { weight: 'Semi Bold', size: 18 }));
     if (notFound.length) {
@@ -878,6 +919,11 @@ function renderUsageNotes(
       add(block, text('Nothing is painted behind these layers inside the component, so the real background depends on where it is placed.', { size: 12, color: MUTED }), 'FILL');
       add(block, text(canvasOnly.join('\n'), { size: 11, mono: true, color: INK, lineHeight: 17 }), 'FILL');
     }
+    if (rawOnly.length) {
+      add(block, text(`${rawOnly.length} colour${rawOnly.length === 1 ? '' : 's'} only found on backgrounds without a variable`, { weight: 'Semi Bold', size: 13 }), 'FILL');
+      add(block, text('These backgrounds are plain hex fills, for example added to make a component visible on the page, so they are skipped. Turn off "Skip backgrounds without a variable" in the plugin to check them.', { size: 12, color: MUTED }), 'FILL');
+      add(block, text(rawOnly.join('\n'), { size: 11, mono: true, color: INK, lineHeight: 17 }), 'FILL');
+    }
     if (complex.length) {
       add(block, text(`${complex.length} colour${complex.length === 1 ? '' : 's'} only found on images or gradients`, { weight: 'Semi Bold', size: 13 }), 'FILL');
       add(block, text(complex.join('\n'), { size: 11, mono: true, color: INK, lineHeight: 17 }), 'FILL');
@@ -889,7 +935,7 @@ function renderUsageNotes(
     return;
   }
   const perMode = data.modes.filter((m) => stats.failByMode.get(m.modeId)).map((m) => `${m.name} ${stats.failByMode.get(m.modeId)}`).join(', ');
-  summary.characters = `Accessibility (combinations found in ${files} scanned file${files === 1 ? '' : 's'}): ${stats.checks} checks · ${stats.pass} pass · ${stats.fail} fail${perMode ? ` (${perMode})` : ''}${stats.exempt ? ` · ${stats.exempt} exempt` : ''}${notFound.length ? ` · ${notFound.length} not found` : ''}`;
+  summary.characters = `Accessibility (combinations found in ${files} scanned file${files === 1 ? '' : 's'}): ${stats.checks} checks · ${stats.pass} pass · ${stats.fail} fail${perMode ? ` (${perMode})` : ''}${stats.exempt ? ` · ${stats.exempt} exempt` : ''}${notFound.length ? ` · ${notFound.length} not found` : ''}${rawSkipped ? ` · ${rawSkipped} on hex-only backgrounds skipped` : ''}`;
   summary.fills = [solid(stats.fail ? LEVEL_COLORS.FAIL : PASS)];
 }
 

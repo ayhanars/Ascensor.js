@@ -29,6 +29,12 @@ collection with two or more modes. You can change this under *Modes without a br
 Tables and text styles show a brand band above the mode columns, so Commerzbank and comdirect
 columns are grouped.
 
+
+Every mode has a brand menu in the panel: Auto, one of the brands, **Both brands** or
+**No brand**. Modes that were given the fallback brand only because no brand is in their name are
+marked with **?**, so you can switch shared modes, for example global tokens used by both brands,
+to Both brands. The choice is saved with the other settings.
+
 ## Accessibility from your library files (Scan → JSON → Load)
 
 The plugin scores the colour combinations your components really use. Your components live in
@@ -71,6 +77,10 @@ key, which is the same in the library file and in the variables file, and by nam
   modes, so it often fails in Dark. A chosen background for transparent layers is shown with
   "(assumed)".
 - Text and icon colours that no scanned layer uses are listed under **Not checked**.
+- **Skip backgrounds without a variable** (on by default) leaves out plain hex fills, such as a
+  colour added behind a component to make it visible on the page. A see-through hex layer over a
+  real background is dropped, and the pair is checked on that real background.
+- Every combination is listed under each colour, failures first, then the worst ratio first.
 - Choose **Guess from token names** to go back to name-based pairing, described below.
 
 The JSON (`format: "variables-printer/colour-combinations"`) holds one entry per combination:

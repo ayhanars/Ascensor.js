@@ -19,7 +19,11 @@
   }
   input[type=color] { width: 26px; height: 22px; padding: 0; border: 1px solid var(--figma-color-border, #ddd); border-radius: 4px; background: none; }
   .card { border: 1px solid var(--figma-color-border, #e3e3e3); border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
-  .card .modes { margin: 4px 0 0 22px; display: flex; flex-wrap: wrap; gap: 2px 14px; }
+  .card .modes { margin: 4px 0 0 22px; display: flex; flex-direction: column; gap: 2px; }
+  .card .mrow { display: flex; align-items: center; gap: 6px; }
+  .card .mrow label { flex: 0 0 auto; white-space: nowrap; }
+  .card .mrow .badge { white-space: nowrap; }
+  .card .mrow select.mbrand { width: auto; max-width: 120px; margin-left: auto; padding: 1px 4px; font-size: 10px; }
   .badge { display: inline-block; padding: 1px 6px; border-radius: 3px; font-size: 10px; font-weight: 600; line-height: 14px; }
   .tag { display: inline-block; padding: 0 5px; border-radius: 3px; font-size: 10px; background: var(--figma-color-bg-secondary, #f0f0f0); color: var(--figma-color-text-secondary, #666); }
   .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
@@ -153,6 +157,8 @@
         <input type="file" id="jsonInput" accept=".json,application/json" multiple style="display:none" />
       </div>
       <div id="usageFiles" class="hint">No files loaded.</div>
+      <label style="margin-left:22px"><input type="checkbox" id="skipHex" checked /> Skip backgrounds without a variable (hex only)</label>
+      <div class="hint">Plain hex fills, for example added behind a component to make it visible on the page, are left out. A see-through hex layer over a real background is checked on that background.</div>
     </div>
   </div>
   <label style="margin-top:6px"><input type="checkbox" id="showApca" checked /> Also show APCA Lc next to each pair</label>
@@ -392,21 +398,41 @@
       const a11y = prev ? prev.a11y : savedChoice && typeof savedChoice.a11y === 'boolean' ? savedChoice.a11y : c.a11yDefault;
       const rc = c.roleCounts || { text: 0, icon: 0, bg: 0, border: 0 };
       const roleInfo = c.colorCount ? `${rc.text} text · ${rc.icon} icon · ${rc.bg} background · ${rc.border || 0} border colours` : 'no colours';
+      let assumed = 0;
       const modes = c.modesUnknown ? '<span class="muted">All modes · imported from the library when you print (slower, needs network)</span>' : c.modes.map((m) => {
         const mChecked = prev ? prev.modeIds.includes(m.modeId) : (saved && saved.collections) ? (saved.collections.find((s) => s.id === c.id) || { modeIds: c.modes.map((x) => x.modeId) }).modeIds.includes(m.modeId) : true;
-        return `<label><input type="checkbox" data-mode="${esc(m.modeId)}" data-col="${esc(c.id)}" ${mChecked ? 'checked' : ''}/> ${esc(m.name)} ${badge(modeBrand(c, m))}</label>`;
+        const auto = modeBrand(c, m);
+        const isAssumed = !!auto && !brandFor(m.name) && !brandFor(c.name);
+        const choice = (modeBrandChoice[c.id] || {})[m.modeId] || '';
+        if (isAssumed && !choice) assumed++;
+        const shown = choice === '*both' ? { name: brands.map((b) => b.name).join(' + '), badgeBg: '#E6E8EB', badgeFg: '#2B2F33' } : choice === '*none' ? null : choice ? brands.find((b) => b.name === choice) || auto : auto;
+        const opts = [`<option value="">${auto ? `Auto: ${esc(auto.name)}${isAssumed ? '?' : ''}` : 'Auto: no brand'}</option>`]
+          .concat(brands.map((b) => `<option value="${esc(b.name)}" ${choice === b.name ? 'selected' : ''}>${esc(b.name)}</option>`))
+          .concat([`<option value="*both" ${choice === '*both' ? 'selected' : ''}>Both brands</option>`, `<option value="*none" ${choice === '*none' ? 'selected' : ''}>No brand</option>`]).join('');
+        return `<div class="mrow"><label><input type="checkbox" data-mode="${esc(m.modeId)}" data-col="${esc(c.id)}" ${mChecked ? 'checked' : ''}/> ${esc(m.name)}</label> ${badge(shown)}${isAssumed && !choice ? '<span class="tag" title="No brand word in the mode name, so the fallback brand was used">?</span>' : ''}
+          <select class="mbrand" data-mbrand-col="${esc(c.id)}" data-mbrand-mode="${esc(m.modeId)}" title="Brand of this mode">${opts}</select></div>`;
       }).join('');
       return `<div class="card">
         <label><input type="checkbox" data-collection="${esc(c.id)}" ${checked ? 'checked' : ''}/> <b>${esc(c.name)}</b> ${badge(brandFor(c.name))}
           ${c.isLibrary ? `<span class="tag">library · ${esc(c.libraryName || '')}</span>` : ''}
           <span class="muted">· ${c.variableCount} vars${c.isLibrary ? '' : ` · ${c.colorCount} colours`}</span></label>
         <div class="modes">${modes}</div>
+        ${assumed ? `<div class="hint">${assumed} mode${assumed === 1 ? ' has' : 's have'} no brand in the name and ${assumed === 1 ? 'was' : 'were'} set to ${esc(fallbackBrand)}. If ${assumed === 1 ? 'it is' : 'they are'} used by both brands, choose <b>Both brands</b>.</div>` : ''}
         <label class="a11y" style="margin:4px 0 0 22px"><input type="checkbox" data-a11y="${esc(c.id)}" ${a11y ? 'checked' : ''} ${c.colorCount ? '' : 'disabled'}/> Check accessibility <span class="muted">· ${roleInfo}${c.a11yDefault ? '' : ' · looks global / primitive'}</span></label>
         ${!c.isLibrary && c.colorCount ? `<div class="preview" data-preview="${esc(c.id)}">${previews[c.id] || `<button class="small" data-preview-btn="${esc(c.id)}">Preview pairs</button>`}</div>` : ''}
       </div>`;
     }).join('') + (librariesState === 'loading' ? '<div class="muted" style="margin-top:4px">Looking for library collections…</div>' : librariesState === 'error' ? '<div class="muted" style="margin-top:4px">Library collections could not be listed.</div>' : '');
   }
   const previews = {};
+  let modeBrandChoice = {};
+  $('collections').addEventListener('change', (e) => {
+    const col = e.target.dataset && e.target.dataset.mbrandCol;
+    if (!col) return;
+    modeBrandChoice[col] = modeBrandChoice[col] || {};
+    if (e.target.value) modeBrandChoice[col][e.target.dataset.mbrandMode] = e.target.value;
+    else delete modeBrandChoice[col][e.target.dataset.mbrandMode];
+    renderCollections();
+  });
   $('collections').addEventListener('click', (e) => {
     const id = e.target.dataset && e.target.dataset.previewBtn;
     if (!id) return;
@@ -445,6 +471,8 @@
     if (s.roles) setRoles(s.roles);
     if (Array.isArray(s.brands) && s.brands.length) brands = s.brands.map((b) => ({ ...b, match: [...(b.match || [])] }));
     if ('fallbackBrand' in s) fallbackBrand = s.fallbackBrand || '';
+    if (s.modeBrands && typeof s.modeBrands === 'object') modeBrandChoice = JSON.parse(JSON.stringify(s.modeBrands));
+    if (s.contrast && typeof s.contrast.skipHexBackgrounds === 'boolean') $('skipHex').checked = s.contrast.skipHexBackgrounds;
     if (typeof s.bindSwatches === 'boolean') $('bindSwatches').checked = s.bindSwatches;
     if (typeof s.replacePrevious === 'boolean') $('replacePrevious').checked = s.replacePrevious;
     if (typeof s.showMeta === 'boolean') $('showMeta').checked = s.showMeta;
@@ -458,7 +486,8 @@
       title: $('title').value.trim() || 'Design tokens',
       collections: selectedCollections(),
       sections,
-      contrast: { showApca: $('showApca').checked },
+      contrast: { showApca: $('showApca').checked, skipHexBackgrounds: $('skipHex').checked },
+      modeBrands: modeBrandChoice,
       roles: currentRoles(),
       pairSource: pairSource(),
       fallbackBrand: fallbackBrand || null,

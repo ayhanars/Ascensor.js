@@ -1,7 +1,7 @@
 // Scores colour variables against the backgrounds they were found on in real layers.
 import { composite, parseHex, WHITE, type RGBA01 } from '../lib/color';
 import { splitPath } from '../lib/classify';
-import { indexByForeground, usageRequirement, type UsageFileSummary, type UsagePair, type UsageRef } from '../lib/usage';
+import { indexByForeground, mergePairs, usageRequirement, type UsageFileSummary, type UsagePair, type UsageRef } from '../lib/usage';
 import { withTimeout } from './progress';
 import { isColorValue, toRGBA01, type Resolver } from './resolve';
 
@@ -13,12 +13,49 @@ export interface UsageContext {
   varByKey: Map<string, Variable>;
   /** keys that could not be found or imported (their colour as scanned is used) */
   missing: Set<string>;
+  /** leave out backgrounds that are only a hex value (no variable), e.g. showcase fills */
+  skipRaw: boolean;
+  scored: Map<Variable, ScoredPairs>;
 }
 
-export function makeUsageContext(pairs: UsagePair[], files: UsageFileSummary[], variables: Variable[]): UsageContext {
+export interface ScoredPairs {
+  /** pairs to score, with hex-only layers taken out of the background when skipRaw is on */
+  scored: UsagePair[];
+  /** found only on a hex-only background (skipped) */
+  raw: UsagePair[];
+  /** transparent layers without a chosen background */
+  canvas: UsagePair[];
+  /** on an image or gradient */
+  complex: UsagePair[];
+}
+
+/** A background layer that is only a hex value: no variable and not chosen in the plugin. */
+export const isRawRef = (r: UsageRef) => !r.key && !r.id && !r.canvas && !r.complex && !r.assumed;
+
+/** Sorts the pairs of one colour into scored and skipped, merging pairs that become the same. */
+export function scoredPairsFor(ctx: UsageContext, v: Variable): ScoredPairs {
+  const hit = ctx.scored.get(v);
+  if (hit) return hit;
+  const out: ScoredPairs = { scored: [], raw: [], canvas: [], complex: [] };
+  const keep: UsagePair[] = [];
+  for (const p of pairsFor(ctx, v)) {
+    if (p.bg.some((r) => r.complex)) { out.complex.push(p); continue; }
+    if (p.bg.some((r) => r.canvas)) { out.canvas.push(p); continue; }
+    if (!ctx.skipRaw || !p.bg.some(isRawRef)) { keep.push(p); continue; }
+    // the opaque bottom layer is a hex-only fill: what is really behind is unknown, so skip
+    if (isRawRef(p.bg[p.bg.length - 1])) { out.raw.push(p); continue; }
+    // a translucent hex-only layer over a real background: check the real background
+    keep.push({ ...p, bg: p.bg.filter((r) => !isRawRef(r)) });
+  }
+  out.scored = mergePairs([{ id: '', name: '', scannedAt: '', scope: '', layers: 0, pairs: keep }]);
+  ctx.scored.set(v, out);
+  return out;
+}
+
+export function makeUsageContext(pairs: UsagePair[], files: UsageFileSummary[], variables: Variable[], skipRaw = true): UsageContext {
   const varByKey = new Map<string, Variable>();
   for (const v of variables) if (v.key) varByKey.set(v.key, v);
-  return { index: indexByForeground(pairs), files, pairCount: pairs.length, varByKey, missing: new Set() };
+  return { index: indexByForeground(pairs), files, pairCount: pairs.length, varByKey, missing: new Set(), skipRaw, scored: new Map() };
 }
 
 /** All found pairs whose foreground is this variable. */

@@ -59,6 +59,8 @@ export interface Config {
   sections: Sections;
   contrast: {
     showApca: boolean;
+    /** leave out backgrounds that are only a hex value (no variable); default on */
+    skipHexBackgrounds?: boolean;
   };
   /** how colour tokens are recognised as text, icon or background (regex per name word) */
   roles: RolePatterns;
@@ -74,6 +76,8 @@ export interface Config {
   brands: BrandSpec[];
   /** brand for modes without a brand word (in collections with 2+ modes); null = none */
   fallbackBrand: string | null;
+  /** brand per mode, chosen in the panel: collection id → mode id → brand name, '*both' or '*none' (missing = automatic) */
+  modeBrands?: Record<string, Record<string, string>>;
   bindSwatches: boolean;
   replacePrevious: boolean;
   /** show scopes / code syntax / descriptions in the name column */

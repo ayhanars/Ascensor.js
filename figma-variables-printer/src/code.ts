@@ -40,10 +40,22 @@ let active: Progress | null = null;
 /** library collection key → library (file) name, filled when libraries are listed */
 const libraryNames = new Map<string, string>();
 
-function modeInfos(collection: VariableCollection, brands: BrandSpec[], fallback: string | null, modeIds?: string[]): ModeInfo[] {
+/** Shown for a mode used by every brand. */
+function allBrands(brands: BrandSpec[]): BrandSpec {
+  return { name: brands.map((b) => b.name).join(' + ') || 'All brands', match: [], badgeBg: '#E6E8EB', badgeFg: '#2B2F33' };
+}
+
+function modeInfos(collection: VariableCollection, brands: BrandSpec[], fallback: string | null, modeIds?: string[], chosen?: Record<string, string>): ModeInfo[] {
   const assigned = assignBrands(collection.name, collection.modes.map((m) => m.name), brands, fallback);
+  const pick = (modeId: string, auto: BrandSpec | null): BrandSpec | null => {
+    const c = chosen?.[modeId];
+    if (!c) return auto;
+    if (c === '*both') return allBrands(brands);
+    if (c === '*none') return null;
+    return brands.find((b) => b.name === c) ?? auto;
+  };
   return collection.modes
-    .map((m, i) => ({ modeId: m.modeId, name: m.name, brand: assigned[i] }))
+    .map((m, i) => ({ modeId: m.modeId, name: m.name, brand: pick(m.modeId, assigned[i]) }))
     .filter((m) => !modeIds || !modeIds.length || modeIds.includes(m.modeId));
 }
 
@@ -219,7 +231,7 @@ async function generate(config: Config): Promise<void> {
       }
       const collection = local.collections.find((c) => c.id === sel.id);
       if (!collection) { warnings.push(`Collection ${sel.id} no longer exists.`); continue; }
-      const modes = modeInfos(collection, brands, config.fallbackBrand, sel.modeIds);
+      const modes = modeInfos(collection, brands, config.fallbackBrand, sel.modeIds, config.modeBrands?.[collection.id]);
       if (!modes.length) continue;
       data.push({ collection, variables: local.byCollection.get(collection.id) ?? [], modes, brand: detectBrand(collection.name, brands), isLibrary: false, a11y: !!sel.a11y });
     }
@@ -237,7 +249,7 @@ async function generate(config: Config): Promise<void> {
       const files = Object.values(store.files);
       if (files.length) {
         const all = [...[...local.byCollection.values()].flat(), ...data.flatMap((d) => d.variables)];
-        usage = makeUsageContext(mergePairs(files), summarise(store), all);
+        usage = makeUsageContext(mergePairs(files), summarise(store), all, config.contrast?.skipHexBackgrounds !== false);
       } else {
         warnings.push('No colour combination files loaded, so pairs were guessed from token names. Scan your library files in the "Scan library" tab, export the JSON, and load it here.');
       }

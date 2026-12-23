@@ -145,7 +145,10 @@ test('global / primitive collection prints values without accessibility scores',
 test('other sections still print', () => {
   const all = sheets().flatMap(texts);
   const has = (s: string) => assert.ok(all.some((t) => t.includes(s)), `expected "${s}"`);
-  has('↳ colour/yellow/500'); has('↳ colour/grey/900 → opacity/50 (opacity)'); has('50%');
+  has('colour/yellow/500'); has('→ opacity/50 (opacity)'); has('#111111  50%');
+  // the linked token comes first, its hex value after it
+  const primary = texts(cellOf(sheet('Brand'), 'colour/brand/primary · Commerzbank'));
+  assert.deepEqual(primary.slice(0, 3), ['↳', 'colour/yellow/500', '#FFCC33']);
   has('Spacing · '); has('Radius · '); has('Sizes · '); has('bar clipped at'); has('Gotham'); has('true'); has('hidden');
   has('Main brand accent'); has('--color-brand-primary'); has('1 motion (easing / timing) variable not printed.');
   has('Large text · 3:1'); has('Body text · 4.5:1'); has('↳ fontSize ← font/size/h1'); has('↳ fontFamily ← font/family/heading');
@@ -529,7 +532,7 @@ test('loading the JSON in the variables file scores only those combinations, in 
     assert.deepEqual(pairRows(cellOf(brand, `colour/text/default · ${mode}`)), ['page'], 'default text is only checked on the page background it is used on');
     assert.deepEqual(pairRows(cellOf(brand, `colour/text/on-brand · ${mode}`)), ['brand']);
     assert.deepEqual(pairRows(cellOf(brand, `colour/icon/default · ${mode}`)), ['page']);
-    assert.deepEqual(pairRows(cellOf(brand, `colour/text/tooltip · ${mode}`)), ['#333333 (no variable)']);
+    assert.deepEqual(pairRows(cellOf(brand, `colour/text/tooltip · ${mode}`)), [], 'hex-only background skipped by default');
     assert.deepEqual(pairRows(cellOf(brand, `colour/brand/on-primary · ${mode}`)), ['page (assumed)']);
   }
   const muted = texts(cellOf(brand, 'colour/text/muted · Commerzbank'));
@@ -540,6 +543,64 @@ test('loading the JSON in the variables file scores only those combinations, in 
   assert.ok(all.some((t) => t.startsWith('colour/text/disabled')), 'disabled text is listed as not found');
   assert.ok(texts(cellOf(brand, 'colour/text/disabled')).includes('Text · not found in the scanned files'));
   assert.ok(!texts(sheet('Primitives')).some((t) => / · (Pass|Fail|AA)/.test(t)), 'primitives stay unscored');
+});
+
+test('hex-only backgrounds are skipped unless switched off, and every pair is shown', async () => {
+  const brand0 = sheet('Brand');
+  const all0 = texts(brand0);
+  assert.ok(all0.some((t) => t.includes('only found on backgrounds without a variable')));
+  assert.ok(all0.some((t) => t.startsWith('colour/text/tooltip  ·  #333333 (no variable) in Tooltip')));
+  assert.ok(texts(cellOf(brand0, 'colour/text/tooltip')).includes('1 on hex-only backgrounds, skipped'));
+
+  // a second file: a see-through hex layer over a real background, and default text on six backgrounds
+  const ref = (id: string, name: string) => ({ key: `key-${id}`, id: `VariableID:${id}`, name, hex: '#000000', a: 1 });
+  const fgDef = ref('textdef', 'colour/text/default');
+  const extra = {
+    format: 'variables-printer/colour-combinations', version: 1, file: 'Patterns', scannedAt: '2026-12-23T00:00:00.000Z', scope: 'x', layers: 9,
+    transparent: { default: null, perComponent: {} },
+    pairs: [
+      { role: 'text', fg: ref('onbrand', 'colour/text/on-brand'), bg: [{ hex: '#FFFFFF', a: 0.15 }, ref('bgbrand', 'colour/bg/brand')], count: 2, minSize: 14, allLarge: false, where: ['Hero'], whereTotal: 1 },
+      ...[['bgbrand', 'colour/bg/brand'], ['overlay', 'colour/bg/overlay'], ['primary', 'colour/brand/primary'], ['yellow500', 'colour/yellow/500'], ['white', 'colour/white']]
+        .map(([id, name]) => ({ role: 'text', fg: fgDef, bg: [ref(id, name)], count: 1, minSize: 16, allLarge: false, where: ['Patterns'], whereTotal: 1 })),
+    ],
+  };
+  state.posted.length = 0;
+  await onmessage({ type: 'import-usage', files: [{ name: 'patterns.json', text: JSON.stringify(extra) }] });
+  assert.equal(lastOfType('usage').files.length, 2);
+  await onmessage({ type: 'generate', config: { ...fullConfig(), pairSource: 'usage', contrast: { showApca: true, skipHexBackgrounds: false } } });
+  assert.equal(lastOfType('error'), undefined, lastOfType('error')?.message);
+  let brand = sheet('Brand');
+  assert.deepEqual(pairRows(cellOf(brand, 'colour/text/tooltip · Commerzbank')), ['#333333 (no variable)'], 'checked when the option is off');
+  assert.deepEqual(pairRows(cellOf(brand, 'colour/text/default · Commerzbank')).sort(), ['500', 'brand', 'overlay', 'page', 'primary', 'white'], 'all six backgrounds are listed, not only four');
+  assert.ok(pairRows(cellOf(brand, 'colour/text/on-brand · Commerzbank')).includes('#FFFFFF 15% (no variable) over brand'));
+
+  await onmessage({ type: 'generate', config: { ...fullConfig(), pairSource: 'usage' } });
+  brand = sheet('Brand');
+  assert.deepEqual(pairRows(cellOf(brand, 'colour/text/on-brand · Commerzbank')), ['brand'], 'see-through hex layer dropped: checked on the real background below, merged with the same pair');
+  assert.ok(texts(cellOf(brand, 'colour/text/on-brand · Commerzbank')).includes('text 14 px · Button, Hero'));
+});
+
+test('the brand of each mode can be chosen, including both brands', async () => {
+  state.posted.length = 0;
+  await onmessage({ type: 'generate', config: { ...fullConfig(), modeBrands: { 'VariableCollectionId:type': { t1: '*both', t2: '*none' } } } });
+  assert.equal(lastOfType('error'), undefined, lastOfType('error')?.message);
+  const t = texts(sheet('Typography Tokens'));
+  assert.ok(t.includes('Commerzbank + comdirect'), 'Default 100% is shown for both brands');
+  assert.ok(t.includes('No brand'));
+  const b = texts(sheet('Brand'));
+  assert.ok(b.includes('Commerzbank') && b.includes('comdirect'), 'other collections keep their automatic brands');
+});
+
+test('opacity tokens show a layer at that opacity over an object', () => {
+  const brand = sheet('Brand');
+  for (const mode of ['Commerzbank', 'comdirect']) {
+    const c = cellOf(brand, `opacity/disabled · ${mode}`);
+    const layer = c.findAll((n) => n.name === 'layer at this opacity')[0];
+    assert.ok(layer, 'preview drawn');
+    assert.equal(layer.opacity, 0.4, '0.4 and 40 both mean 40 %');
+    assert.ok(c.findAll((n) => n.name === 'object behind').length === 1);
+    assert.ok(texts(c).includes('40% opaque'));
+  }
 });
 
 test('loaded files can be removed; printing then falls back to token names', async () => {
