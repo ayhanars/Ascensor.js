@@ -1,0 +1,370 @@
+"""Geometry rules for each kind of track module.
+
+A generator turns validated parameters into a `Module`: its connection points
+and a `body(s0, s1)` function that builds any stretch of it.
+
+Local coordinates: the first connection sits at the origin and travel is +X.
+"""
+
+import math
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import manifold3d as m3
+
+from .errors import ParameterError
+from .mcs import CURRENT as MCS
+from .sweep import Frame, Path, sweep
+
+BASE = MCS.base_thickness
+OVERCUT = 1.0
+MIN_PIECE = 2 * (MCS.key_half_length + 3)  # room for the pockets of both ends
+
+
+@dataclass(frozen=True)
+class Port:
+    id: str
+    direction: str  # in | out | both. Descriptive: MCS ends are interchangeable.
+    x: float
+    y: float
+    rotation: float  # degrees, pointing out of the module
+    elevation: float
+
+
+@dataclass(frozen=True)
+class Module:
+    params: dict
+    ports: list[Port]
+    length: float
+    body: Callable[[float, float], m3.Manifold]
+    # Where a joint may be placed: "anywhere", "nowhere", or explicit positions.
+    split: str | list[float] = "anywhere"
+    path: Path | None = None
+    info: dict = field(default_factory=dict)  # facts used by design checks
+
+
+# ---------------------------------------------------------------- sections
+
+
+def outer_section(p: dict):
+    half, t, wall = p["width"] / 2, p["wall_thickness"], p["wall_height"]
+
+    def section(f: Frame):
+        left, right = f.z + wall, f.z + wall + p["width"] * math.tan(f.bank)
+        o = half + t
+        return [(-o, 0), (o, 0), (o, left), (half, left), (-half, right), (-o, right)]
+
+    return section
+
+
+def channel_section(p: dict):
+    half, up = p["width"] / 2, p["wall_height"] + OVERCUT
+
+    def section(f: Frame):
+        left, right = f.z, f.z + p["width"] * math.tan(f.bank)
+        return [(-half, right), (half, left), (half, left + up), (-half, right + up)]
+
+    return section
+
+
+def track_body(path: Path, p: dict, outer=None, channel=None):
+    outer, channel = outer or outer_section(p), channel or channel_section(p)
+    half = p["width"] / 2 + p["wall_thickness"]
+
+    def body(s0: float, s1: float) -> m3.Manifold:
+        return sweep(path, outer, s0, s1, half) - sweep(path, channel, s0 - OVERCUT, s1 + OVERCUT, half)
+
+    return body
+
+
+# ------------------------------------------------------------------ helpers
+
+
+def deck(p: dict) -> float:
+    return BASE + p.get("elevation", 0.0)
+
+
+def level(z: float):
+    return lambda s: z
+
+
+def port_at(path: Path, s: float, id: str, direction: str) -> Port:
+    f = path.frame(s)
+    outward = f.heading if s > 0 else f.heading + math.pi
+    return Port(id, direction, f.x, f.y, math.degrees(outward) % 360, f.z - BASE)
+
+
+def two_ended(path: Path, p: dict, body=None, ends="ab", **kw) -> Module:
+    ports = []
+    if "a" in ends:
+        ports.append(port_at(path, 0, "a", "in"))
+    if "b" in ends:
+        ports.append(port_at(path, path.length, "b", "out"))
+    return Module(p, ports, path.length, body or track_body(path, p), path=path, **kw)
+
+
+def pockets_fit_curve(radius: float, angle_rad: float, width: float) -> bool:
+    """Pockets of both ends must not run into each other on the inside."""
+    inner = radius - width / 4 - MCS.head_half_width - 1
+    return inner * math.tan(min(angle_rad, math.pi * 0.9) / 2) >= MCS.key_half_length + 2
+
+
+def check_curve(p: dict, angle: float) -> None:
+    smallest = math.ceil(p["width"] / 2 + p["wall_thickness"] + 5)
+    if p["radius"] < smallest:
+        raise ParameterError(
+            "radius", f"A {p['width']:g} mm wide track needs a curve radius of at least {smallest} mm."
+        )
+    if not pockets_fit_curve(p["radius"], math.radians(angle), p["width"]):
+        raise ParameterError("angle", "This curve is too short to hold its connectors. Increase the angle or radius.")
+
+
+def smoothstep(t: float) -> float:
+    t = min(max(t, 0.0), 1.0)
+    return t * t * (3 - 2 * t)
+
+
+# --------------------------------------------------------------- generators
+
+
+def straight(p: dict) -> Module:
+    return two_ended(Path([(p["length"], 0)], level(deck(p))), p)
+
+
+def curve(p: dict) -> Module:
+    check_curve(p, p["angle"])
+    r, length = p["radius"], p["radius"] * math.radians(p["angle"])
+    lean = math.radians(p.get("banking", 0.0))
+    if not lean:
+        return two_ended(Path([(length, 1 / r)], level(deck(p))), p, info={"radius": r})
+
+    def bank(s: float) -> float:
+        # Flat at both ends so it meets ordinary track without a step.
+        return math.atan(math.tan(lean) * smoothstep(min(s, length - s) / (length * 0.35)))
+
+    path = Path([(length, 1 / r)], level(deck(p)), bank, flat=False)
+    return two_ended(path, p, info={"radius": r})
+
+
+def s_curve(p: dict) -> Module:
+    check_curve(p, p["angle"])
+    r = p["radius"]
+    arc = r * math.radians(p["angle"])
+    return two_ended(Path([(arc, 1 / r), (arc, -1 / r)], level(deck(p))), p, info={"radius": r})
+
+
+def chicane(p: dict) -> Module:
+    # Out, back across and in again: four arcs that return to the centre line.
+    a = math.radians(p["angle"])
+    r = p["length"] / (4 * math.sin(a))
+    q = {**p, "radius": r}
+    try:
+        check_curve(q, p["angle"] * 2)
+    except ParameterError:
+        raise ParameterError("length", "This chicane is too tight. Make it longer or reduce the angle.") from None
+    path = Path([(r * a, 1 / r), (2 * r * a, -1 / r), (r * a, 1 / r)], level(deck(p)))
+    return two_ended(path, p, info={"radius": r})
+
+
+def ramp(p: dict) -> Module:
+    z0, h, length = deck(p), p["height"], p["length"]
+    path = Path([(length, 0)], lambda s: z0 + h * smoothstep(s / length), flat=False)
+    return two_ended(path, p, info={"crest_radius": length**2 / (6 * h), "slope": math.degrees(math.atan(1.5 * h / length))})
+
+
+def jump(p: dict) -> Module:
+    z0, h, slope = deck(p), p["height"], math.tan(math.radians(p["incline"]))
+    ease = min(80.0, 2 * h / slope)
+    length = ease + (h - ease * slope / 2) / slope
+
+    def z(s: float) -> float:
+        return z0 + (slope * s * s / (2 * ease) if s < ease else slope * (s - ease / 2))
+
+    # Only the entry connects; the far end is the take-off lip.
+    path = Path([(length, 0)], z, flat=False)
+    return two_ended(path, p, ends="a", info={"dip_radius": ease / slope})
+
+
+def landing(p: dict) -> Module:
+    z0, slope, length = deck(p), math.tan(math.radians(p["incline"])), p["length"]
+    ease = length / 2
+
+    def z(s: float) -> float:
+        left = length - s
+        return z0 + (slope * left * left / (2 * ease) if left < ease else slope * (left - ease / 2))
+
+    path = Path([(length, 0)], z, flat=False)
+    return two_ended(path, p, ends="b", info={"dip_radius": ease / slope})
+
+
+def _bump(p: dict, h: float) -> Path:
+    z0, length = deck(p), p["length"]
+    return Path([(length, 0)], lambda s: z0 + h * (1 - math.cos(2 * math.pi * s / length)) / 2, flat=False)
+
+
+def hill(p: dict) -> Module:
+    r = p["length"] ** 2 / (2 * math.pi**2 * p["height"])
+    return two_ended(_bump(p, p["height"]), p, info={"crest_radius": r})
+
+
+def dip(p: dict) -> Module:
+    if p["depth"] > p["elevation"]:
+        raise ParameterError(
+            "elevation", f"A {p['depth']:g} mm dip has to start at least {p['depth']:g} mm above the ground."
+        )
+    r = p["length"] ** 2 / (2 * math.pi**2 * p["depth"])
+    return two_ended(_bump(p, -p["depth"]), p, info={"crest_radius": r})
+
+
+TUNNEL_FLAT = 6.0  # half-width of the flat ceiling; the rest slopes at 45 degrees
+
+
+def tunnel(p: dict) -> Module:
+    half, t = p["width"] / 2, p["wall_thickness"]
+    side = p["height"] - (half - TUNNEL_FLAT)  # where the vertical wall ends
+    if side < p["wall_height"]:
+        need = math.ceil(p["wall_height"] + half - TUNNEL_FLAT)
+        raise ParameterError("height", f"A {p['width']:g} mm wide tunnel must be at least {need} mm high to print without supports.")
+    slant = math.sqrt(2) - 1
+
+    def outer(f: Frame):
+        o, eave, top, tf = half + t, f.z + side + slant * t, f.z + p["height"] + t, TUNNEL_FLAT + slant * t
+        return [(-o, 0), (o, 0), (o, eave), (tf, top), (-tf, top), (-o, eave)]
+
+    def channel(f: Frame):
+        return [(-half, f.z), (half, f.z), (half, f.z + side), (TUNNEL_FLAT, f.z + p["height"]),
+                (-TUNNEL_FLAT, f.z + p["height"]), (-half, f.z + side)]  # fmt: skip
+
+    path = Path([(p["length"], 0)], level(deck(p)))
+    return two_ended(path, p, track_body(path, p, outer, channel), info={"tunnel_side": side, "tunnel_height": p["height"]})
+
+
+ARCH_ROOF = 5.0
+
+
+def bridge(p: dict) -> Module:
+    """A raised straight with openings wide enough for the same track below."""
+    q = {**p, "elevation": p["height"]}
+    length, z = p["length"], deck(q)
+    opening = p["width"] + 2 * p["wall_thickness"] + 6
+    pier = MIN_PIECE
+    count = int((length - 2 * 15 + pier) // (opening + pier))
+    if count < 1:
+        raise ParameterError("length", f"This bridge must be at least {math.ceil(opening + 30)} mm long to have an opening.")
+    slope_rise = opening / 2 - TUNNEL_FLAT
+    leg = z - ARCH_ROOF - slope_rise
+    if leg < BASE + p["wall_height"]:
+        need = math.ceil(ARCH_ROOF + slope_rise + p["wall_height"])
+        raise ParameterError("height", f"Raise the bridge to at least {need} mm so a track fits underneath.")
+
+    abutment = (length - count * opening - (count - 1) * pier) / 2
+    starts = [abutment + i * (opening + pier) for i in range(count)]
+    depth = p["width"] + 2 * p["wall_thickness"] + 2 * OVERCUT
+    top = z - ARCH_ROOF
+    arches = []
+    for x in starts:
+        c, h = x + opening / 2, opening / 2
+        outline = m3.CrossSection(
+            [[(c - h, -OVERCUT), (c + h, -OVERCUT), (c + h, leg), (c + TUNNEL_FLAT, top), (c - TUNNEL_FLAT, top), (c - h, leg)]]
+        )
+        arches.append(m3.Manifold.extrude(outline, depth).rotate((90, 0, 0)).translate((0, depth / 2, 0)))
+    cutter = m3.Manifold.batch_boolean(arches, m3.OpType.Add)
+
+    path = Path([(length, 0)], level(z))
+    deck_body = track_body(path, q)
+    # Joints may only go through the middle of a pier.
+    piers = [x - pier / 2 for x in starts[1:]]
+    return two_ended(path, q, lambda a, b: deck_body(a, b) - cutter, split=piers)
+
+
+def finish_line(p: dict) -> Module:
+    path = Path([(p["length"], 0)], level(deck(p)))
+    plain = track_body(path, p)
+    if p["decoration"] == "none":
+        return two_ended(path, p, plain)
+
+    groove, z, mid = 0.4, deck(p), p["length"] / 2
+    if p["decoration"] == "line":
+        cells = [(mid - 4, -p["width"] / 2 + 2, 8, p["width"] - 4)]
+    else:
+        across = max(4, round(p["width"] / 8))
+        size = p["width"] / across
+        # Cells are a hair smaller than the grid so corners never touch.
+        cells = [
+            (mid + (row - 1.5) * size + 0.1, -p["width"] / 2 + col * size + 0.1, size - 0.2, size - 0.2)
+            for row in range(3) for col in range(across) if (row + col) % 2 == 0
+        ]  # fmt: skip
+    cutter = m3.Manifold.batch_boolean(
+        [m3.Manifold.cube((sx, sy, groove + OVERCUT)).translate((x, y, z - groove)) for x, y, sx, sy in cells],
+        m3.OpType.Add,
+    )
+    return two_ended(path, p, lambda a, b: plain(a, b) - cutter)
+
+
+def _branched(p: dict, branches: list[tuple[Path, Callable]], ports: list[Port], info: dict) -> Module:
+    half = p["width"] / 2 + p["wall_thickness"]
+    outer, channel = outer_section(p), channel_section(p)
+
+    def body(_s0: float, _s1: float) -> m3.Manifold:
+        solids, voids = [], []
+        for path, turn in branches:
+            solids.append(turn(sweep(path, outer, 0, path.length, half)))
+            voids.append(turn(sweep(path, channel, -OVERCUT, path.length + OVERCUT, half)))
+        return m3.Manifold.batch_boolean(solids, m3.OpType.Add) - m3.Manifold.batch_boolean(voids, m3.OpType.Add)
+
+    return Module(p, ports, max(b[0].length for b in branches), body, split="nowhere", info=info)
+
+
+def _same(m: m3.Manifold) -> m3.Manifold:
+    return m
+
+
+def splitter(p: dict) -> Module:
+    half_angle = math.radians(p["angle"] / 2)
+    stem, r = 16.0, p["radius"]
+    outer = p["width"] / 2 + p["wall_thickness"]
+    if r < outer + 5:
+        raise ParameterError("radius", f"A {p['width']:g} mm wide track needs a curve radius of at least {math.ceil(outer + 5)} mm.")
+    # Run the arms on until their end faces are fully clear of each other.
+    apart = outer * math.cos(half_angle) + 2 - r * (1 - math.cos(half_angle))
+    run = max(MIN_PIECE / 2, apart / math.sin(half_angle))
+    paths = [Path([(stem, 0), (r * half_angle, side / r), (run, 0)], level(deck(p))) for side in (1, -1)]
+    merging = p["_merge"]
+    ports = [
+        port_at(paths[0], 0, "a", "out" if merging else "in"),
+        port_at(paths[0], paths[0].length, "left", "in" if merging else "out"),
+        port_at(paths[1], paths[1].length, "right", "in" if merging else "out"),
+    ]
+    return _branched(p, [(path, _same) for path in paths], ports, {"radius": r})
+
+
+def crossroad(p: dict) -> Module:
+    length = p["length"]
+    smallest = math.ceil(p["width"] + 2 * p["wall_thickness"] + MIN_PIECE)
+    if length < smallest:
+        raise ParameterError("length", f"This crossroad must be at least {smallest} mm long.")
+    path = Path([(length, 0)], level(deck(p)))
+    e = p["elevation"]
+    ports = [Port("a", "both", 0, 0, 180, e), Port("b", "both", length, 0, 0, e),
+             Port("left", "both", length / 2, length / 2, 90, e), Port("right", "both", length / 2, -length / 2, 270, e)]  # fmt: skip
+    turn = lambda m: m.rotate((0, 0, 90)).translate((length / 2, -length / 2, 0))
+    return _branched(p, [(path, _same), (path, turn)], ports, {})
+
+
+GENERATORS: dict[str, Callable[[dict], Module]] = {
+    "straight": straight,
+    "curve": curve,
+    "s_curve": s_curve,
+    "chicane": chicane,
+    "ramp": ramp,
+    "jump": jump,
+    "landing": landing,
+    "hill": hill,
+    "dip": dip,
+    "tunnel": tunnel,
+    "bridge": bridge,
+    "finish_line": finish_line,
+    "splitter": lambda p: splitter({**p, "_merge": False}),
+    "merge": lambda p: splitter({**p, "_merge": True}),
+    "crossroad": crossroad,
+}

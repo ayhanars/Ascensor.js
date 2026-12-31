@@ -1,0 +1,84 @@
+"""Reference results that the browser engine (web/src/engine) must reproduce.
+
+After an intended geometry change: python -m tests.parity
+"""
+
+import json
+import math
+from pathlib import Path
+
+from studio import templates
+from studio.design import Design, build, compile_design, split, summary
+from studio.errors import ParameterError
+
+FILE = Path(__file__).parents[2] / "shared" / "parity.json"
+R = 4
+
+
+def _settings(t):
+    """Defaults, everything small, everything large, and each setting alone at its limits."""
+    numbers = {k: v for k, v in t["parameters"].items() if v["type"] == "number"}
+    yield {}
+    yield {k: v["min"] for k, v in numbers.items()}
+    yield {k: v["max"] for k, v in numbers.items()}
+    for k, v in numbers.items():
+        yield {k: v["min"]}
+        yield {k: v["max"]}
+    for k, v in t["parameters"].items():
+        for option in v.get("options", []):
+            yield {k: option}
+
+
+def _shape(solid):
+    return [*(round(v, R) for v in solid.bounding_box()), round(solid.volume(), 1), round(solid.surface_area(), 1)]
+
+
+def _module(t, params):
+    try:
+        module, whole = build(t["model_id"], "1.0", params)
+    except ParameterError as e:
+        return {"error": e.message, "field": e.field}
+    pieces = split(t["model_id"], "1.0", tuple(sorted(params.items())), (170, 170, 180), 0.18)
+    return {
+        "ports": [[p.id, round(p.x, R), round(p.y, R), round(p.rotation, R), round(p.elevation, R)] for p in module.ports],
+        "whole": _shape(whole),
+        "pieces": pieces and [[*_shape(p.solid), p.turn] for p in pieces],
+    }
+
+
+def chain(items, **design):
+    modules, x, y, h = [], 0.0, 0.0, 0.0
+    for i, (tid, params) in enumerate(items):
+        modules.append({"id": str(i), "template_id": tid, "params": params, "pose": {"x": round(x, 4), "y": round(y, 4), "rotation": h}})
+        end = build(tid, "1.0", params)[0].ports[1]
+        a = math.radians(h)
+        x, y, h = x + end.x * math.cos(a) - end.y * math.sin(a), y + end.x * math.sin(a) + end.y * math.cos(a), (h + end.rotation) % 360
+    return {"modules": modules, **design}
+
+
+def _designs():
+    mini = {"profile_id": "bambu-lab-a1-mini"}
+    yield chain([("TR20", {}), ("TR05", {}), ("TR05", {}), ("TR01", {"length": 100}), ("TR05", {}), ("TR05", {})])
+    yield chain([("TR03", {}), ("TR09", {}), ("TR15", {}), ("TR14", {"elevation": 60})], printer=mini)
+    yield chain([("TR01", {}), ("TR13", {}), ("TR04", {"width": 70, "radius": 60}), ("TR19", {}), ("TR17", {})], printer=mini)
+    yield chain([("TR07", {}), ("TR06", {}), ("TR12", {"height": 60}), ("TR05", {"radius": 45, "angle": 180}), ("TR14", {})],
+                vehicle={"width": 45, "length": 110, "height": 40, "side_clearance": 4}, printer={"profile_id": "prusa-mk4", "nozzle": 0.8})  # fmt: skip
+    crossing = chain([("TR01", {})])
+    crossing["modules"] += [{**crossing["modules"][0], "id": "b", "pose": {"x": 60, "y": -50, "rotation": 80}},
+                            {**crossing["modules"][0], "id": "c", "pose": {"x": 156, "y": 2, "rotation": 5}}]  # fmt: skip
+    yield crossing
+
+
+def generate() -> dict:
+    designs = [Design.model_validate(d) for d in _designs()]
+    return {
+        "modules": [{"template": t["model_id"], "params": p, **_module(t, p)} for t in templates.latest() for p in _settings(t)],
+        "designs": [{"design": d.model_dump(), "summary": summary(compile_design(d))} for d in designs],
+    }
+
+
+if __name__ == "__main__":
+    FILE.parent.mkdir(exist_ok=True)
+    data = generate()
+    lines = lambda rows: ",\n".join(json.dumps(r, ensure_ascii=False) for r in rows)
+    FILE.write_text(f'{{"modules": [\n{lines(data["modules"])}\n], "designs": [\n{lines(data["designs"])}\n]}}\n')

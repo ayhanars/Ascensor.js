@@ -1,0 +1,436 @@
+"""Turns a saved design (parameters and poses) into checked, printable parts."""
+
+import math
+from dataclasses import dataclass, field
+from functools import lru_cache
+from typing import Literal
+
+import manifold3d as m3
+import numpy as np
+from pydantic import BaseModel, Field
+
+from . import mcs, templates
+from .errors import ParameterError
+from .generators import MIN_PIECE, Module, pockets_fit_curve
+from .printers import PrinterChoice
+
+# ------------------------------------------------------------ saved document
+
+
+class Pose(BaseModel):
+    x: float = Field(0, ge=-20000, le=20000)
+    y: float = Field(0, ge=-20000, le=20000)
+    rotation: float = Field(0, ge=-3600, le=3600)  # degrees
+
+
+class ModuleInstance(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    template_id: str = Field(max_length=16)
+    template_version: str = Field("1.0", max_length=16)
+    params: dict[str, float | str] = {}
+    pose: Pose = Pose()
+
+
+class Vehicle(BaseModel):
+    width: float = Field(32, ge=10, le=100)
+    length: float = Field(75, ge=20, le=250)
+    height: float = Field(25, ge=8, le=120)
+    side_clearance: float = Field(4, ge=0, le=30)
+
+
+class Fit(BaseModel):
+    preset: Literal["tight", "standard", "loose", "custom"] = "standard"
+    custom: float | None = None
+
+
+class Design(BaseModel):
+    schema_version: Literal[1] = 1
+    category: Literal["track"] = "track"
+    mcs_version: Literal["MCS-1"] = "MCS-1"
+    printer: PrinterChoice = PrinterChoice()
+    vehicle: Vehicle = Vehicle()
+    fit: Fit = Fit()
+    modules: list[ModuleInstance] = Field([], max_length=150)
+
+
+# ------------------------------------------------------------------ building
+
+
+@dataclass
+class Issue:
+    severity: Literal["error", "warning"]  # errors block the download
+    code: str
+    message: str
+    modules: list[str] = field(default_factory=list)
+
+
+@lru_cache(maxsize=1024)
+def _build(template_id: str, version: str, params: tuple) -> tuple[Module, m3.Manifold]:
+    template = templates.get(template_id, version)
+    if template is None:
+        raise ParameterError("template", f"Unknown track piece {template_id} version {version}.")
+    module = templates.generate(template, dict(params))
+    return module, module.body(0, module.length)
+
+
+def build(template_id: str, version: str, params: dict) -> tuple[Module, m3.Manifold]:
+    return _build(template_id, version, tuple(sorted(params.items())))
+
+
+@dataclass(frozen=True)
+class Piece:
+    """One printable part, in its module's local coordinates."""
+
+    solid: m3.Manifold  # with connector pockets
+    s0: float
+    s1: float
+    turn: float  # degrees to rotate on the bed so that it fits
+
+
+def bed_rotation(solid: m3.Manifold, bed: tuple[float, float, float]) -> float | None:
+    """Smallest rotation that makes the part fit the build volume."""
+    box = solid.bounding_box()
+    if box[5] - box[2] > bed[2] + 1e-6:
+        return None
+    pts = np.concatenate([np.asarray(p) for p in solid.project().hull().to_polygons()])
+    for deg in range(0, 180, 3):
+        a = math.radians(deg)
+        x = pts @ (math.cos(a), -math.sin(a))
+        y = pts @ (math.sin(a), math.cos(a))
+        if np.ptp(x) <= bed[0] + 1e-6 and np.ptp(y) <= bed[1] + 1e-6:
+            return float(deg)
+    return None
+
+
+def _cut_plans(module: Module):
+    """Candidate joint positions, fewest pieces first."""
+    yield []
+    if module.split == "nowhere":
+        return
+    if module.split == "anywhere":
+        radius = module.info.get("radius")
+        for n in range(2, 41):
+            step = module.length / n
+            if step < MIN_PIECE:
+                return
+            if radius and not pockets_fit_curve(radius, step / radius, module.params["width"]):
+                return
+            yield [step * i for i in range(1, n)]
+        return
+    spots = module.split
+    for n in range(1, len(spots) + 1):
+        yield [spots[round((i + 1) * (len(spots) + 1) / (n + 1)) - 1] for i in range(n)]
+
+
+@lru_cache(maxsize=1024)
+def split(template_id: str, version: str, params: tuple, bed: tuple, clearance: float) -> list[Piece] | None:
+    """Cut a module into parts that fit the bed, each with its own connectors.
+
+    Returns None when no allowed split fits.
+    """
+    module, whole = _build(template_id, version, params)
+    width = module.params["width"]
+    for cuts in _cut_plans(module):
+        edges = [0.0, *cuts, module.length]
+        solids = [module.body(a, b) for a, b in zip(edges, edges[1:])] if cuts else [whole]
+        turns = [bed_rotation(s, bed) for s in solids]
+        if any(t is None for t in turns):
+            continue
+        faces = [(p.x, p.y, p.rotation + 180) for p in module.ports]
+        for c in cuts:
+            f = module.path.frame(c)
+            faces.append((f.x, f.y, math.degrees(f.heading)))
+        # Pockets are symmetric about the face, so one cutter serves both sides.
+        cutter = m3.Manifold.batch_boolean([mcs.pockets(x, y, h, width, clearance) for x, y, h in faces], m3.OpType.Add)
+        return [Piece(s - cutter, a, b, t) for s, a, b, t in zip(solids, edges, edges[1:], turns)]
+    return None
+
+
+def place(solid: m3.Manifold, pose: Pose) -> m3.Manifold:
+    return solid.rotate((0, 0, pose.rotation)).translate((pose.x, pose.y, 0))
+
+
+@dataclass
+class WorldPort:
+    module_id: str
+    port_id: str
+    x: float
+    y: float
+    rotation: float
+    elevation: float
+    params: dict
+
+
+@dataclass
+class Connection:
+    a: WorldPort
+    b: WorldPort
+    compatible: bool
+
+
+@dataclass
+class Part:
+    """A distinct printable shape and how many copies the design needs."""
+
+    name: str
+    label: str
+    solid: m3.Manifold  # as it should lie on the bed, corner at the origin
+    count: int
+
+    @property
+    def size(self) -> tuple[float, float, float]:
+        b = self.solid.bounding_box()
+        return b[3] - b[0], b[4] - b[1], b[5] - b[2]
+
+
+@dataclass
+class PlacedPiece:
+    module_id: str
+    part: int  # index into parts
+    solid: m3.Manifold  # in assembled position
+
+
+@dataclass
+class Result:
+    issues: list[Issue]
+    parts: list[Part]
+    placed: list[PlacedPiece]
+    joints: list[tuple[float, float]]  # assembled positions that take two keys
+    connections: list[Connection]
+    open_ends: int
+    size: tuple[float, float, float]
+
+    @property
+    def ok(self) -> bool:
+        return bool(self.parts) and not any(i.severity == "error" for i in self.issues)
+
+
+# -------------------------------------------------------------------- checks
+
+SNAP_DISTANCE = 0.5
+SNAP_ANGLE = 1.0
+NEAR_MISS = 15.0
+STEP_LIMIT = 0.05
+OVERLAP_LIMIT = 20.0  # mm3; ignores rounding where faces touch
+
+
+def world_ports(inst: ModuleInstance, module: Module) -> list[WorldPort]:
+    a = math.radians(inst.pose.rotation)
+    c, s = math.cos(a), math.sin(a)
+    return [
+        WorldPort(inst.id, p.id, inst.pose.x + p.x * c - p.y * s, inst.pose.y + p.x * s + p.y * c,
+                  (p.rotation + inst.pose.rotation) % 360, p.elevation, module.params)
+        for p in module.ports
+    ]  # fmt: skip
+
+
+def connect(ports: list[WorldPort], names: dict[str, str]) -> tuple[list[Connection], int, list[Issue]]:
+    connections, issues, used, near = [], [], set(), []
+    for i, a in enumerate(ports):
+        for j in range(i + 1, len(ports)):
+            b = ports[j]
+            if a.module_id == b.module_id or i in used or j in used:
+                continue
+            gap = math.hypot(a.x - b.x, a.y - b.y)
+            turn = abs((a.rotation - b.rotation) % 360 - 180)
+            if gap > SNAP_DISTANCE or turn > SNAP_ANGLE:
+                if gap < NEAR_MISS and turn < 30:
+                    near.append((i, j, gap))
+                continue
+            used |= {i, j}
+            problems = []
+            step = abs(a.elevation - b.elevation)
+            if step > STEP_LIMIT:
+                problems.append(f"one end is {step:.1f} mm higher than the other")
+            if a.params["width"] != b.params["width"]:
+                problems.append("the track widths are different")
+            pair = [a.module_id, b.module_id]
+            who = f"{names[a.module_id]} and {names[b.module_id]}"
+            if problems:
+                issues.append(Issue("error", "incompatible_connection", f"{who} don't connect: {' and '.join(problems)}.", pair))
+            elif any(a.params[k] != b.params[k] for k in ("wall_height", "wall_thickness")):
+                issues.append(Issue("warning", "wall_mismatch", f"{who} have different side walls, so there will be a small step in the wall.", pair))
+            connections.append(Connection(a, b, not problems))
+    for i, j, gap in near:
+        if i not in used and j not in used:
+            a, b = ports[i], ports[j]
+            issues.append(Issue("warning", "near_miss", f"{names[a.module_id]} and {names[b.module_id]} almost meet, but there is a {gap:.1f} mm gap.", [a.module_id, b.module_id]))
+    return connections, len(ports) - len(used), issues
+
+
+def _wheelbase(v: Vehicle) -> float:
+    return 0.6 * v.length
+
+
+GROUND_CLEARANCE = 2.0  # typical 1:64 diecast; used only for warnings
+
+
+def vehicle_issues(module: Module, v: Vehicle, name: str, id: str) -> list[Issue]:
+    out = []
+    warn = lambda code, text: out.append(Issue("warning", code, text, [id]))
+    p, info = module.params, module.info
+    lane = v.width + 2 * v.side_clearance
+    if p["width"] < v.width:
+        warn("vehicle_width", f"{name} is narrower than your car ({v.width:g} mm).")
+    elif p["width"] < lane:
+        warn("vehicle_width", f"{name} leaves less side room than you asked for. Use a track at least {lane:g} mm wide.")
+    elif "radius" in info:
+        # A straight car sticks out over a curve: its middle hugs the inside
+        # wall while its corners reach for the outside one.
+        inner, outer = info["radius"] - p["width"] / 2, info["radius"] + p["width"] / 2
+        reach = math.hypot(inner + v.side_clearance + v.width, v.length / 2)
+        if reach > outer - v.side_clearance:
+            warn("vehicle_curve", f"{name} may be too tight for a {v.length:g} mm long car. Use a larger curve radius or wider track.")
+    crest = info.get("crest_radius")
+    if crest and _wheelbase(v) ** 2 / (8 * crest) > GROUND_CLEARANCE:
+        warn("vehicle_crest", f"Cars may scrape their underside on {name}. Make it longer or lower.")
+    bend = info.get("dip_radius") or crest
+    if bend and v.length**2 / (8 * bend) > GROUND_CLEARANCE + 6:
+        warn("vehicle_nose", f"{name} bends up sharply, so car noses may touch the track.")
+    if "tunnel_height" in info:
+        half = p["width"] / 2
+        at_edge = min(info["tunnel_height"], info["tunnel_side"] + half - v.width / 2)
+        if at_edge < v.height + 3:
+            warn("vehicle_tunnel", f"{name} is too low for a {v.height:g} mm high car. Raise its inside height.")
+    return out
+
+
+def _boxes_touch(a: tuple, b: tuple) -> bool:
+    return all(a[i] < b[i + 3] - 0.05 and b[i] < a[i + 3] - 0.05 for i in range(3))
+
+
+def _signature(solid: m3.Manifold) -> np.ndarray:
+    return np.array([*solid.bounding_box(), solid.volume() / 1000, solid.surface_area() / 1000])
+
+
+# ------------------------------------------------------------------- compile
+
+
+def compile_design(design: Design) -> Result:
+    bed = design.printer.volume()
+    clearance = mcs.clearance_for(design.fit.preset, design.fit.custom)
+    issues: list[Issue] = []
+    parts: list[Part] = []
+    signatures: list[np.ndarray] = []
+    placed: list[PlacedPiece] = []
+    joints: list[tuple[float, float]] = []
+    ports: list[WorldPort] = []
+    solids: list[tuple[str, m3.Manifold]] = []
+
+    ids = [m.id for m in design.modules]
+    if len(set(ids)) != len(ids):
+        raise ParameterError("modules", "Two pieces share the same id.")
+    names = {}
+    for n, inst in enumerate(design.modules, 1):
+        t = templates.get(inst.template_id, inst.template_version)
+        names[inst.id] = f"#{n} {t['name'] if t else inst.template_id}"
+
+    for inst in design.modules:
+        name = names[inst.id]
+        try:
+            module, whole = build(inst.template_id, inst.template_version, inst.params)
+        except ParameterError as e:
+            issues.append(Issue("error", "invalid_parameter", f"{name}: {e.message}", [inst.id]))
+            continue
+        ports += world_ports(inst, module)
+        solids.append((inst.id, place(whole, inst.pose)))
+        issues += vehicle_issues(module, design.vehicle, name, inst.id)
+        if module.params["wall_thickness"] < 2 * design.printer.nozzle:
+            issues.append(Issue("error", "thin_wall", f"{name}: side walls must be at least {2 * design.printer.nozzle:g} mm thick for your {design.printer.nozzle:g} mm nozzle.", [inst.id]))
+
+        pieces = split(inst.template_id, inst.template_version, tuple(sorted(inst.params.items())), bed, clearance)
+        if pieces is None:
+            box = whole.bounding_box()
+            if box[5] - box[2] > bed[2]:
+                text = f"{name} is {box[5] - box[2]:.0f} mm tall but your printer can only print {bed[2]:g} mm high."
+            else:
+                text = f"{name} is too big for your printer and can't be split. Try a smaller size."
+            issues.append(Issue("error", "too_big", text, [inst.id]))
+            continue
+        if len(pieces) > 1:
+            issues.append(Issue("warning", "split", f"{name} is larger than your print bed, so it will print in {len(pieces)} connecting parts.", [inst.id]))
+
+        for i, piece in enumerate(pieces):
+            if i:
+                f = module.path.frame(piece.s0)
+                a = math.radians(inst.pose.rotation)
+                joints.append((inst.pose.x + f.x * math.cos(a) - f.y * math.sin(a), inst.pose.y + f.x * math.sin(a) + f.y * math.cos(a)))
+            # Compare shapes from their own starting edge so that equal pieces
+            # of one module, and of different modules, are printed as copies.
+            if module.path:
+                f = module.path.frame(piece.s0)
+                local = piece.solid.translate((-f.x, -f.y, 0)).rotate((0, 0, -math.degrees(f.heading)))
+            else:
+                local = piece.solid
+            sig = _signature(local)
+            index = next((k for k, s in enumerate(signatures) if np.allclose(s, sig, atol=0.01, rtol=0)), None)
+            if index is None:
+                index = len(parts)
+                signatures.append(sig)
+                lying = piece.solid.rotate((0, 0, piece.turn))
+                b = lying.bounding_box()
+                t = templates.get(inst.template_id, inst.template_version)
+                slug = t["name"].lower().replace(" ", "_").replace("-", "_")
+                parts.append(Part(f"track_{index + 1:02d}_{slug}", f"{t['name']}{f' (part {i + 1} of {len(pieces)})' if len(pieces) > 1 else ''}", lying.translate((-b[0], -b[1], -b[2])), 0))
+            parts[index].count += 1
+            placed.append(PlacedPiece(inst.id, index, place(piece.solid, inst.pose)))
+
+    connections, open_ends, found = connect(ports, names)
+    issues += found
+    joints += [(c.a.x, c.a.y) for c in connections if c.compatible]
+
+    boxes = [s.bounding_box() for _, s in solids]
+    for i, (id_a, a) in enumerate(solids):
+        for j in range(i + 1, len(solids)):
+            id_b, b = solids[j]
+            if _boxes_touch(boxes[i], boxes[j]) and (a ^ b).volume() > OVERLAP_LIMIT:
+                issues.append(Issue("error", "overlap", f"{names[id_a]} and {names[id_b]} run into each other.", [id_a, id_b]))
+
+    if joints:
+        k = mcs.key()
+        b = k.bounding_box()
+        parts.append(Part("connector_key", "Connector key", k.translate((-b[0], -b[1], 0)), 2 * len(joints)))
+
+    size = (0.0, 0.0, 0.0)
+    if boxes:
+        arr = np.array(boxes)
+        size = tuple(float(v) for v in arr[:, 3:].max(0) - arr[:, :3].min(0))
+    issues.sort(key=lambda i: i.severity != "error")
+    return Result(issues, parts, placed, joints, connections, open_ends, size)
+
+
+# ----------------------------------------------------------------- estimates
+
+SHELL = 0.9  # mm of solid plastic behind every surface (about two outlines)
+INFILL = 0.15
+PLA_DENSITY = 1.24e-3  # g/mm3
+FLOW = 7.0  # mm3/s averaged over a print, including travel
+
+
+def estimate(part: Part) -> tuple[float, float]:
+    """Rough (grams, minutes) for one copy. A slicer will give real numbers."""
+    volume = part.solid.volume()
+    shell = min(volume, part.solid.surface_area() * SHELL)
+    plastic = shell + (volume - shell) * INFILL
+    return plastic * PLA_DENSITY, plastic / FLOW / 60
+
+
+def summary(result: Result) -> dict:
+    parts, grams, minutes = [], 0.0, 0.0
+    for p in result.parts:
+        g, m = estimate(p)
+        grams, minutes = grams + g * p.count, minutes + m * p.count
+        parts.append({"name": p.name, "label": p.label, "count": p.count, "size": [round(v, 1) for v in p.size], "grams": round(g, 1)})
+    return {
+        "ok": result.ok,
+        "issues": [vars(i) for i in result.issues],
+        "parts": parts,
+        "part_count": sum(p.count for p in result.parts),
+        "size": [round(v, 1) for v in result.size],
+        "connections": [
+            {"a": [c.a.module_id, c.a.port_id], "b": [c.b.module_id, c.b.port_id], "compatible": c.compatible}
+            for c in result.connections
+        ],
+        "open_ends": result.open_ends,
+        "estimate": {"grams": round(grams), "minutes": round(minutes), "note": "Approximate. Your slicer will give exact numbers."},
+    }  # fmt: skip
