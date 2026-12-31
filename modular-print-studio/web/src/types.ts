@@ -1,0 +1,110 @@
+export type Value = number | string
+export type Params = Record<string, Value>
+
+export interface NumberSpec {
+  type: 'number'
+  label: string
+  default: number
+  min: number
+  max: number
+  step: number
+  unit: 'mm' | 'deg'
+  advanced?: boolean
+  shared?: boolean
+}
+export interface ChoiceSpec {
+  type: 'choice'
+  label: string
+  default: string
+  options: string[]
+  advanced?: boolean
+}
+export type ParamSpec = NumberSpec | ChoiceSpec
+
+export interface Template {
+  model_id: string
+  name: string
+  version: string
+  group: string
+  description: string
+  generator: string
+  parameters: Record<string, ParamSpec>
+}
+
+export interface Printer {
+  id: string
+  brand: string
+  model: string
+  x: number
+  y: number
+  z: number
+}
+
+export interface Port {
+  id: string
+  x: number
+  y: number
+  rotation: number
+  elevation: number
+}
+
+export interface Pose {
+  x: number
+  y: number
+  rotation: number
+}
+
+export interface Piece {
+  id: string
+  template_id: string
+  template_version: string
+  params: Params
+  pose: Pose
+}
+
+export type FitPreset = 'tight' | 'standard' | 'loose' | 'custom'
+
+export interface Design {
+  schema_version: 1
+  category: 'track'
+  mcs_version: 'MCS-1'
+  printer: {
+    profile_id: string
+    custom: { x: number; y: number; z: number } | null
+    nozzle: number
+    bed_clearance: number
+  }
+  vehicle: { width: number; length: number; height: number; side_clearance: number }
+  fit: { preset: FitPreset; custom: number | null }
+  modules: Piece[]
+}
+
+export interface Issue {
+  severity: 'error' | 'warning'
+  code: string
+  message: string
+  modules: string[]
+}
+
+export interface Summary {
+  ok: boolean
+  issues: Issue[]
+  parts: { name: string; label: string; count: number; size: number[]; grams: number }[]
+  part_count: number
+  size: number[]
+  open_ends: number
+  estimate: { grams: number; minutes: number; note: string }
+}
+
+export interface ProjectInfo {
+  id: string
+  name: string
+  updated_at: string
+  module_count: number
+}
+
+export interface ExportJob {
+  id: string
+  status: 'pending' | 'processing' | 'validating' | 'completed' | 'failed'
+  error: string | null
+}

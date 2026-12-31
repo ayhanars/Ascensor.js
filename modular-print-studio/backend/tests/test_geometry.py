@@ -1,0 +1,208 @@
+import io
+import itertools
+import math
+
+import manifold3d as m3
+import numpy as np
+import pytest
+import trimesh
+
+from studio import mcs, templates
+from studio.design import Design, ModuleInstance, Part, Pose, _build, bed_rotation, build, compile_design, place, split
+from studio.errors import ParameterError
+from studio.export import check_stl, fit_test, mesh_of, stl_bytes, threemf_bytes
+from studio.printers import PrinterChoice
+
+ALL = templates.latest()
+IDS = [t["model_id"] for t in ALL]
+
+
+def extremes(t):
+    """Every min/default/max combination of the module's own settings."""
+    specs = {k: v for k, v in t["parameters"].items() if k not in ("wall_thickness",)}
+    choices = [
+        v["options"] if v["type"] == "choice" else sorted({v["min"], v["default"], v["max"]}) for v in specs.values()
+    ]
+    for combo in itertools.product(*choices):
+        yield dict(zip(specs, combo))
+
+
+@pytest.mark.parametrize("t", ALL, ids=IDS)
+def test_every_accepted_setting_gives_one_sound_solid(t):
+    built_any = 0
+    for params in extremes(t):
+        try:
+            module = templates.generate(t, params)
+        except ParameterError:
+            continue  # refused with an explanation, which is fine
+        solid = module.body(0, module.length)
+        built_any += 1
+        assert solid.status() == m3.Error.NoError, params
+        assert solid.volume() > 0, params
+        assert len(solid.decompose()) == 1, params
+        assert solid.bounding_box()[2] == pytest.approx(0, abs=1e-6), params
+    assert built_any
+
+
+@pytest.mark.parametrize("t", ALL, ids=IDS)
+def test_exported_stl_is_watertight_and_fits(t):
+    for bed in [(210, 210, 250), (170, 170, 180)]:
+        pieces = split(t["model_id"], "1.0", (), bed, 0.18)
+        if pieces is None:
+            assert t["generator"] in ("splitter", "merge"), "only junctions may be unsplittable"
+            continue
+        for piece in pieces:
+            lying = piece.solid.rotate((0, 0, piece.turn))
+            b = lying.bounding_box()
+            part = Part("x", "x", lying.translate((-b[0], -b[1], -b[2])), 1)
+            assert all(size <= limit + 1e-3 for size, limit in zip(part.size, bed))
+            check_stl(stl_bytes(*mesh_of(part.solid)), part)
+
+
+@pytest.mark.parametrize("t", ALL, ids=IDS)
+def test_split_loses_and_adds_no_material(t):
+    module, whole = _build(t["model_id"], "1.0", ())
+    pieces = split(t["model_id"], "1.0", (), (128, 128, 250), 0.18)
+    if pieces is None:
+        pytest.skip("not splittable to this bed")
+    n_faces = len(module.ports) + 2 * (len(pieces) - 1)
+    pocket_half = (mcs.pockets(0, 0, 0, 60, 0.18) ^ m3.Manifold.cube((50, 200, 50)).translate((0, -100, 0))).volume()
+    total = sum(p.solid.volume() for p in pieces)
+    assert total == pytest.approx(whole.volume() - n_faces * pocket_half, rel=2e-3)
+
+
+@pytest.mark.parametrize("t", ALL, ids=IDS)
+def test_connection_faces_match_the_standard(t):
+    """Just inside each port the cross-section must equal a plain straight's."""
+    module, solid = _build(t["model_id"], "1.0", ())
+    for port in module.ports:
+        # Move the port to the origin, facing +X.
+        local = solid.translate((-port.x, -port.y, 0)).rotate((0, 0, -port.rotation))
+        probe = m3.Manifold.cube((0.02, 200, 200)).translate((-0.021, -100, -1))
+        b = (local ^ probe).bounding_box()
+        half = module.params["width"] / 2 + module.params["wall_thickness"]
+        assert b[1] == pytest.approx(-half, abs=0.02) and b[4] == pytest.approx(half, abs=0.02)
+        # Driving surface height, measured on the centre line.
+        centre = local ^ m3.Manifold.cube((0.02, 0.5, 200)).translate((-0.021, 0.1, -1))
+        top = centre.bounding_box()[5]
+        if t["generator"] == "tunnel":
+            top = min(m.bounding_box()[5] for m in centre.decompose())
+        assert top == pytest.approx(mcs.MCS_1.base_thickness + port.elevation, abs=0.02)
+
+
+@pytest.mark.parametrize("preset", ["tight", "standard", "loose"])
+def test_key_fits_the_pockets_of_two_joined_pieces(preset):
+    c = mcs.clearance_for(preset)
+    [a] = split("TR01", "1.0", (), (210, 210, 250), c)
+    [b] = split("TR05", "1.0", (), (210, 210, 250), c)
+    joined = a.solid + b.solid.translate((150, 0, 0))
+    for y in mcs.key_offsets(60):
+        key = mcs.key().translate((150, y, 0.05))
+        assert (joined ^ key).volume() < 1e-6, "key collides with the track"
+        # The joint has exactly the play the fit allows: free just below it,
+        # and locked by the key just beyond it.
+        apart = a.solid + b.solid.translate((150 + 2 * c - 0.02, 0, 0))
+        assert (apart ^ key.translate((c - 0.01, 0, 0))).volume() < 1e-6
+        apart = a.solid + b.solid.translate((150 + 2 * c + 0.3, 0, 0))
+        assert (apart ^ key.translate((c + 0.15, 0, 0))).volume() > 0.5
+
+
+def test_straight_dimensions_follow_parameters():
+    _, solid = build("TR01", "1.0", {"length": 123, "width": 71, "wall_height": 9, "wall_thickness": 2})
+    b = solid.bounding_box()
+    assert (b[3] - b[0], b[4] - b[1], b[5] - b[2]) == pytest.approx((123, 75, 13))
+
+
+def test_impossible_settings_are_explained():
+    for template, params in [
+        ("TR01", {"length": 5000}), ("TR01", {"nope": 1}), ("TR01", {"length": float("nan")}), ("TR01", {"length": "x"}),
+        ("TR05", {"radius": 40, "width": 100}), ("TR13", {"elevation": 0}), ("TR14", {"height": 25}),
+        ("TR15", {"length": 100, "width": 120}), ("TR20", {"decoration": "flames"}),
+    ]:  # fmt: skip
+        with pytest.raises(ParameterError):
+            build(template, "1.0", params)
+
+
+def test_bed_rotation_uses_the_diagonal():
+    bar = m3.Manifold.cube((250, 20, 10))
+    assert bed_rotation(bar, (210, 210, 200)) not in (None, 0.0)
+    assert bed_rotation(bar, (150, 150, 200)) is None
+    assert bed_rotation(m3.Manifold.cube((10, 10, 300)), (210, 210, 200)) is None
+
+
+def track(*items, **kw):
+    return Design(modules=[ModuleInstance(id=str(i), template_id=t, params=p, pose=Pose(x=x, y=y, rotation=r)) for i, (t, p, x, y, r) in enumerate(items)], **kw)
+
+
+def codes(design):
+    return {i.code for i in compile_design(design).issues if i.severity == "error"}
+
+
+def test_poc_straight_plus_curve_on_220_bed():
+    r = compile_design(track(("TR01", {}, 0, 0, 0), ("TR05", {}, 150, 0, 0)))
+    assert r.ok and len(r.connections) == 1 and r.open_ends == 2
+    assert [(p.name, p.count) for p in r.parts] == [("track_01_straight_track", 1), ("track_02_sharp_curve", 1), ("connector_key", 2)]
+
+
+def test_reversed_piece_connects():
+    # The same curve entered from its other end bends the other way.
+    r = compile_design(track(("TR01", {}, 0, 0, 0), ("TR05", {}, 150 + 80, -80, 90)))
+    assert r.ok and len(r.connections) == 1
+
+
+def test_height_and_width_mismatch_block_export():
+    assert codes(track(("TR01", {}, 0, 0, 0), ("TR01", {"elevation": 20}, 150, 0, 0))) == {"incompatible_connection"}
+    assert codes(track(("TR01", {}, 0, 0, 0), ("TR01", {"width": 70}, 150, 0, 0))) == {"incompatible_connection"}
+
+
+def test_overlap_is_found_but_a_bridge_may_cross():
+    assert codes(track(("TR01", {}, 0, 0, 0), ("TR01", {}, 75, -75, 90))) == {"overlap"}
+    bridge, _ = build("TR15", "1.0", {})
+    middle_of_first_opening = bridge.split[0] - 13 - 35.4
+    assert codes(track(("TR15", {}, 0, 0, 0), ("TR01", {}, middle_of_first_opening, -75, 90))) == set()
+
+
+def test_near_miss_is_reported():
+    r = compile_design(track(("TR01", {}, 0, 0, 0), ("TR01", {}, 153, 0, 0)))
+    assert "near_miss" in {i.code for i in r.issues}
+
+
+def test_closed_oval_connects_all_the_way_round():
+    items, x, y, h = [], 0.0, 0.0, 0.0
+    for tid in ["TR01", "TR05", "TR05", "TR01", "TR05", "TR05"]:
+        items.append((tid, {}, round(x, 4), round(y, 4), h))
+        end = build(tid, "1.0", {})[0].ports[1]
+        a = math.radians(h)
+        x, y, h = x + end.x * math.cos(a) - end.y * math.sin(a), y + end.x * math.sin(a) + end.y * math.cos(a), (h + end.rotation) % 360
+    r = compile_design(track(*items))
+    assert r.ok and r.open_ends == 0 and len(r.connections) == 6
+    assert {p.name: p.count for p in r.parts} == {"track_01_straight_track": 2, "track_02_sharp_curve": 4, "connector_key": 12}
+
+
+def test_long_piece_splits_and_equal_pieces_are_shared():
+    r = compile_design(track(("TR02", {"length": 480}, 0, 0, 0)))
+    assert r.ok
+    # One shape repeated, plus the keys.
+    assert len(r.parts) == 2 and r.parts[0].count == len(r.joints) + 1
+
+
+def test_too_tall_and_thin_walls_block_export():
+    small = PrinterChoice(profile_id="custom", custom={"x": 220, "y": 220, "z": 50})
+    assert "too_big" in codes(track(("TR09", {}, 0, 0, 0), printer=small))
+    assert "thin_wall" in codes(track(("TR01", {"wall_thickness": 1.2}, 0, 0, 0), printer=PrinterChoice(nozzle=0.8)))
+
+
+def test_vehicle_warnings():
+    r = compile_design(track(("TR05", {"radius": 45, "angle": 180}, 0, 0, 0), vehicle={"length": 110, "width": 45}))
+    assert "vehicle_curve" in {i.code for i in r.issues}
+
+
+def test_3mf_opens_with_every_copy():
+    r = compile_design(track(("TR01", {}, 0, 0, 0), ("TR01", {}, 150, 0, 0)))
+    scene = trimesh.load(io.BytesIO(threemf_bytes('A & B <"x">', [(p, *mesh_of(p.solid)) for p in r.parts])), file_type="3mf")
+    assert len(scene.graph.nodes_geometry) == 4  # two straights, two keys
+    assert all(g.is_watertight for g in scene.geometry.values())
+
+
+def test_fit_test_builds():
+    assert len(fit_test()) > 1000

@@ -1,0 +1,230 @@
+import { Edges, Grid, OrbitControls } from '@react-three/drei'
+import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
+import { useEffect, useMemo, useRef } from 'react'
+import { Box3, PerspectiveCamera, Plane, Vector3, type BufferGeometry } from 'three'
+import type { OrbitControls as Controls } from 'three-stdlib'
+import { findLinks, toWorld } from './layout'
+import { placed, shapeOf, useStudio } from './store'
+import type { Piece, Pose } from './types'
+
+export const GROUP_COLORS: Record<string, string> = {
+  Straights: '#ff8a3d',
+  Curves: '#3aa0ff',
+  'Hills & ramps': '#ffc02e',
+  Structures: '#2fbf8f',
+  Junctions: '#c07bff',
+}
+const DECK = 4 // floor thickness: driving surface = elevation + this
+
+// The scene is drawn with Z up, like a print bed, inside a rotated group.
+const RAD = Math.PI / 180
+const GROUND = new Plane(new Vector3(0, 1, 0), 0)
+function groundPoint(e: { ray: ThreeEvent<PointerEvent>['ray'] }) {
+  const hit = e.ray.intersectPlane(GROUND, new Vector3())
+  return hit && { x: hit.x, y: -hit.z }
+}
+
+function TrackPiece({ piece, geometry, color, trouble }: { piece: Piece; geometry: BufferGeometry; color: string; trouble: boolean }) {
+  const selected = useStudio((s) => s.selected === piece.id)
+  const pose = useStudio((s) => (s.drag?.id === piece.id ? s.drag.pose : piece.pose))
+  const { select, dragTo, drop } = useStudio.getState()
+  const controls = useThree((s) => s.controls) as unknown as Controls | null
+  const grab = useRef<{ dx: number; dy: number; sx: number; sy: number; moving: boolean } | null>(null)
+
+  function down(e: ThreeEvent<PointerEvent>) {
+    if (e.button !== 0) return
+    e.stopPropagation()
+    // On touch, only a piece that is already selected can be dragged, so a
+    // finger can still orbit the view from anywhere.
+    const at = groundPoint(e)
+    if (at && (e.pointerType === 'mouse' || selected)) {
+      grab.current = { dx: piece.pose.x - at.x, dy: piece.pose.y - at.y, sx: e.clientX, sy: e.clientY, moving: false }
+      ;(e.target as Element).setPointerCapture(e.pointerId)
+      if (controls) controls.enabled = false
+    }
+  }
+  function move(e: ThreeEvent<PointerEvent>) {
+    const g = grab.current
+    if (!g) return
+    e.stopPropagation()
+    if (!g.moving && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 5) return
+    g.moving = true
+    const at = groundPoint(e)
+    if (at) dragTo(piece.id, { ...piece.pose, x: at.x + g.dx, y: at.y + g.dy } satisfies Pose)
+  }
+  function up() {
+    if (grab.current?.moving) void drop()
+    grab.current = null
+    if (controls) controls.enabled = true
+  }
+
+  return (
+    <mesh
+      geometry={geometry}
+      position={[pose.x, pose.y, 0]}
+      rotation={[0, 0, pose.rotation * RAD]}
+      castShadow
+      receiveShadow
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onClick={(e) => {
+        e.stopPropagation()
+        if (e.delta < 6) select(piece.id)
+      }}
+      onPointerOver={() => (document.body.style.cursor = 'grab')}
+      onPointerOut={() => (document.body.style.cursor = '')}
+    >
+      <meshStandardMaterial color={trouble ? '#e5383b' : color} roughness={0.62} emissive={selected ? color : '#000'} emissiveIntensity={selected ? 0.28 : 0} />
+      {selected && <Edges threshold={35} color="#ffffff" />}
+    </mesh>
+  )
+}
+
+function OpenEnds() {
+  const design = useStudio((s) => s.design)
+  const target = useStudio((s) => s.target)
+  const dragging = useStudio((s) => s.drag !== null)
+  const aim = useStudio((s) => s.aim)
+  const open = useMemo(() => findLinks(design.modules.map(placed)).open, [design])
+  if (dragging) return null
+  return open.map((o) => {
+    const active = target?.piece === o.piece && target.port === o.port
+    const out = 16
+    return (
+      <mesh
+        key={`${o.piece}.${o.port}`}
+        position={[o.x + out * Math.cos(o.rotation * RAD), o.y + out * Math.sin(o.rotation * RAD), o.elevation + DECK + 6]}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (e.delta < 6) aim({ piece: o.piece, port: o.port })
+        }}
+        onPointerOver={() => (document.body.style.cursor = 'pointer')}
+        onPointerOut={() => (document.body.style.cursor = '')}
+      >
+        <sphereGeometry args={[active ? 10 : 7, 24, 16]} />
+        <meshStandardMaterial color={active ? '#ff6b2c' : '#ffffff'} emissive={active ? '#ff6b2c' : '#8d99a8'} emissiveIntensity={0.4} />
+      </mesh>
+    )
+  })
+}
+
+/** Red markers where two ends touch but don't match. */
+function BadJoints() {
+  const summary = useStudio((s) => s.summary)
+  const modules = useStudio((s) => s.design.modules)
+  const spots = useMemo(() => {
+    const bad = summary?.issues.filter((i) => i.code === 'incompatible_connection') ?? []
+    if (!bad.length) return []
+    const byId = new Map(modules.map((m) => [m.id, m]))
+    return findLinks(modules.map(placed)).links.flatMap(([a, b]) => {
+      if (!bad.some((i) => i.modules.includes(a.piece) && i.modules.includes(b.piece))) return []
+      const host = placed(byId.get(a.piece)!)
+      return [toWorld(host, host.ports.find((p) => p.id === a.port)!)]
+    })
+  }, [summary, modules])
+  return spots.map((s, i) => (
+    <mesh key={i} position={[s.x, s.y, s.elevation + 45]} rotation={[-Math.PI / 2, 0, 0]}>
+      <coneGeometry args={[9, 24, 24]} />
+      <meshStandardMaterial color="#e5383b" emissive="#e5383b" emissiveIntensity={0.5} />
+    </mesh>
+  ))
+}
+
+function FitView() {
+  const signal = useStudio((s) => s.fitView)
+  const { camera, controls, invalidate, size } = useThree()
+  useEffect(() => {
+    const box = new Box3()
+    for (const m of useStudio.getState().design.modules) {
+      const shape = shapeOf(m)
+      if (!shape) continue
+      const g = shape.geometry
+      if (!g.boundingBox) g.computeBoundingBox()
+      const { min, max } = g.boundingBox!
+      for (const x of [min.x, max.x])
+        for (const y of [min.y, max.y]) {
+          const w = toWorld(placed(m), { id: '', x, y, rotation: 0, elevation: 0 })
+          box.expandByPoint(new Vector3(w.x, 0, -w.y)).expandByPoint(new Vector3(w.x, max.z, -w.y))
+        }
+    }
+    if (box.isEmpty()) box.set(new Vector3(-150, 0, -120), new Vector3(150, 40, 120))
+    const c = controls as unknown as Controls | null
+    if (!c) return
+    const cam = camera as PerspectiveCamera
+    const centre = box.getCenter(new Vector3())
+    const radius = Math.max(box.getSize(new Vector3()).length() / 2, 110)
+    const narrow = Math.min(1, size.width / size.height)
+    const distance = (radius / Math.sin((cam.fov * RAD) / 2) / narrow) * 0.95
+    cam.position.copy(centre).add(new Vector3(0.35, 0.75, 0.75).normalize().multiplyScalar(distance))
+    c.target.copy(centre)
+    c.update()
+    invalidate()
+    // Only when asked: resizing or editing must not move the user's view.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signal, controls])
+  return null
+}
+
+export function Scene({ dark }: { dark: boolean }) {
+  const modules = useStudio((s) => s.design.modules)
+  const templates = useStudio((s) => s.templates)
+  const summary = useStudio((s) => s.summary)
+  const select = useStudio((s) => s.select)
+  const group = useMemo(() => new Map(templates.map((t) => [t.model_id, t.group])), [templates])
+  const trouble = useMemo(() => new Set(summary?.issues.filter((i) => i.severity === 'error').flatMap((i) => i.modules)), [summary])
+  const floor = dark ? '#151b24' : '#e9edf1'
+
+  return (
+    <Canvas
+      shadows="percentage"
+      frameloop="demand"
+      dpr={[1, 2]}
+      camera={{ fov: 35, near: 5, far: 30000, position: [250, 500, 500] }}
+      onPointerMissed={(e) => e.type === 'click' && select(null)}
+      aria-label="3D view of your track"
+    >
+      <color attach="background" args={[floor]} />
+      <hemisphereLight args={['#ffffff', dark ? '#39424f' : '#b8c2cc', 1.5]} />
+      <directionalLight
+        position={[500, 1100, 350]}
+        intensity={2}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-1200}
+        shadow-camera-right={1200}
+        shadow-camera-top={1200}
+        shadow-camera-bottom={-1200}
+        shadow-camera-far={4000}
+        shadow-normalBias={1.5}
+      />
+      <Grid
+        position={[0, -0.6, 0]}
+        infiniteGrid
+        cellSize={10}
+        sectionSize={100}
+        cellThickness={0.5}
+        sectionThickness={1}
+        cellColor={dark ? '#26303d' : '#d5dce3'}
+        sectionColor={dark ? '#3a4757' : '#b9c4cf'}
+        fadeDistance={4000}
+        fadeStrength={2}
+      />
+      <group rotation={[-Math.PI / 2, 0, 0]}>
+        {modules.map((m) => {
+          const shape = shapeOf(m)
+          return (
+            shape && (
+              <TrackPiece key={m.id} piece={m} geometry={shape.geometry} color={GROUP_COLORS[group.get(m.template_id) ?? ''] ?? '#9aa5b1'} trouble={trouble.has(m.id)} />
+            )
+          )
+        })}
+        <OpenEnds />
+        <BadJoints />
+      </group>
+      <OrbitControls makeDefault maxPolarAngle={Math.PI / 2 - 0.03} minDistance={80} maxDistance={8000} />
+      <FitView />
+    </Canvas>
+  )
+}

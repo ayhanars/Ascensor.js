@@ -1,0 +1,195 @@
+import { useEffect, useState } from 'react'
+import { Dialog, ExportDialog, PrinterPicker, ProjectsDialog, StartDialog } from './dialogs'
+import { Issues, Library, Settings } from './panels'
+import { Scene } from './Scene'
+import { isDirty, useStudio } from './store'
+
+type Open = 'start' | 'projects' | 'export' | 'printer' | null
+
+function useTheme(): [boolean, () => void] {
+  const [dark, setDark] = useState(() => {
+    const saved = localStorage.getItem('mps.theme')
+    return saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+  })
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  }, [dark])
+  return [
+    dark,
+    () => {
+      localStorage.setItem('mps.theme', dark ? 'light' : 'dark')
+      setDark(!dark)
+    },
+  ]
+}
+
+function useShortcuts(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return
+    function key(e: KeyboardEvent) {
+      if ((e.target as Element).closest('input, select, textarea, dialog')) return
+      const { selected, undo, redo, remove, duplicate, select } = useStudio.getState()
+      const mod = e.ctrlKey || e.metaKey
+      const k = e.key.toLowerCase()
+      if (mod && k === 'z') (e.shiftKey ? redo : undo)()
+      else if (mod && k === 'y') redo()
+      else if (mod && k === 'd' && selected) void duplicate(selected)
+      else if ((k === 'delete' || k === 'backspace') && selected) remove(selected)
+      else if (k === 'escape') select(null)
+      else return
+      e.preventDefault()
+    }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  }, [enabled])
+}
+
+function Status() {
+  const summary = useStudio((s) => s.summary)
+  const checking = useStudio((s) => s.checking)
+  const [open, setOpen] = useState(false)
+  if (!summary) return checking ? <div className="status">Checking…</div> : null
+  const errors = summary.issues.filter((i) => i.severity === 'error').length
+  const notes = summary.issues.length - errors
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
+  const text = errors ? `${plural(errors, 'problem')} to fix` : notes ? `Ready to print, ${plural(notes, 'note')}` : 'Ready to print'
+  return (
+    <div className={`status ${errors ? 'bad' : 'good'}`}>
+      <button aria-expanded={open} disabled={!summary.issues.length} onClick={() => setOpen(!open)}>
+        <i aria-hidden /> <span role="status">{text}</span>
+      </button>
+      {open && <Issues />}
+    </div>
+  )
+}
+
+function Notice() {
+  const notice = useStudio((s) => s.notice)
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => useStudio.setState({ notice: null }), 6000)
+    return () => clearTimeout(t)
+  }, [notice])
+  return (
+    <div className="notice-area" role="status">
+      {notice && <p className={`notice ${notice.tone}`}>{notice.text}</p>}
+    </div>
+  )
+}
+
+export function App() {
+  const ready = useStudio((s) => s.ready)
+  const loadError = useStudio((s) => s.loadError)
+  const name = useStudio((s) => s.name)
+  const dirty = useStudio(isDirty)
+  const empty = useStudio((s) => s.design.modules.length === 0)
+  const canUndo = useStudio((s) => s.past.length > 0)
+  const canRedo = useStudio((s) => s.future.length > 0)
+  const printer = useStudio((s) => {
+    const id = s.design.printer.profile_id
+    const p = s.printers.find((x) => x.id === id)
+    return p ? `${p.brand} ${p.model}` : 'Custom printer'
+  })
+  const [dialog, setDialog] = useState<Open>(null)
+  const [tab, setTab] = useState<'view' | 'library' | 'settings'>('view')
+  const [saving, setSaving] = useState(false)
+  const [dark, toggleTheme] = useTheme()
+  const [welcomed, setWelcomed] = useState(false)
+  useShortcuts(dialog === null)
+
+  useEffect(() => void useStudio.getState().load(), [])
+  useEffect(() => {
+    if (ready && !welcomed) {
+      setWelcomed(true)
+      if (empty) setDialog('start')
+    }
+  }, [ready, welcomed, empty])
+
+  if (!ready)
+    return (
+      <main className="loading">
+        {loadError ? (
+          <>
+            <p role="alert">{loadError}</p>
+            <button className="primary" onClick={() => void useStudio.getState().load()}>
+              Try again
+            </button>
+          </>
+        ) : (
+          <p>Loading the studio…</p>
+        )}
+      </main>
+    )
+
+  const { undo, redo, rename, save, notify } = useStudio.getState()
+  async function onSave() {
+    setSaving(true)
+    try {
+      await save()
+      notify('Saved')
+    } catch (e) {
+      notify((e as Error).message, 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+  const leave = (next: Open) => {
+    // Starting or opening another track replaces this one.
+    if (dirty && !confirm('This track has unsaved changes. Continue without saving?')) return
+    setDialog(next)
+  }
+
+  return (
+    <div className="app" data-tab={tab}>
+      <header className="bar">
+        <h1>
+          Modular <b>Print Studio</b>
+        </h1>
+        <input className="name" aria-label="Project name" value={name} maxLength={120} onChange={(e) => rename(e.target.value)} />
+        <span className="saved">{empty ? '' : dirty ? 'Not saved' : 'Saved'}</span>
+        <div className="group">
+          <button onClick={undo} disabled={!canUndo}>Undo</button>
+          <button onClick={redo} disabled={!canRedo}>Redo</button>
+        </div>
+        <div className="group">
+          <button onClick={() => leave('projects')}>Projects</button>
+          <button onClick={() => setDialog('printer')} title="Change printer">{printer}</button>
+          <button onClick={toggleTheme}>{dark ? 'Light' : 'Dark'}</button>
+        </div>
+        <div className="group end">
+          <button onClick={() => void onSave()} disabled={saving || empty || !dirty}>Save</button>
+          <button className="primary" disabled={empty} onClick={() => setDialog('export')}>Download</button>
+        </div>
+      </header>
+
+      <aside className="left"><Library onAdded={() => setTab('view')} /></aside>
+      <main className="stage">
+        <Scene dark={dark} />
+        <Status />
+        <div className="stage-tools">
+          <button onClick={() => useStudio.setState((s) => ({ fitView: s.fitView + 1 }))}>Fit view</button>
+        </div>
+        {!empty && <p className="hint">New pieces attach to the open end you click. Drag a piece to move it.</p>}
+      </main>
+      <aside className="right" aria-label="Settings"><Settings /></aside>
+
+      <nav className="tabs" aria-label="Sections">
+        {([['library', 'Pieces'], ['view', '3D view'], ['settings', 'Settings']] as const).map(([id, text]) => (
+          <button key={id} aria-current={tab === id} onClick={() => setTab(id)}>{text}</button>
+        ))}
+      </nav>
+
+      <Notice />
+      {dialog === 'start' && <StartDialog canCancel onClose={() => setDialog(null)} />}
+      {dialog === 'projects' && <ProjectsDialog onClose={() => setDialog(null)} onNew={() => setDialog('start')} />}
+      {dialog === 'export' && <ExportDialog onClose={() => setDialog(null)} />}
+      {dialog === 'printer' && (
+        <Dialog title="Your printer" onClose={() => setDialog(null)}>
+          <p className="muted">Pieces that don't fit your print bed are split into parts that connect.</p>
+          <PrinterPicker />
+          <button className="primary" onClick={() => setDialog(null)}>Done</button>
+        </Dialog>
+      )}
+    </div>
+  )
+}

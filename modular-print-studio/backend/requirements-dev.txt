@@ -1,0 +1,6 @@
+-r requirements.txt
+pytest>=8
+pytest-xdist>=3.6
+httpx>=0.27
+lxml
+networkx

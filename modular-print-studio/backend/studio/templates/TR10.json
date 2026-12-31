@@ -1,0 +1,78 @@
+{
+  "model_id": "TR10",
+  "name": "Jump",
+  "category": "track",
+  "version": "1.0",
+  "group": "Hills & ramps",
+  "description": "A take-off ramp. The far end is open.",
+  "generator": "jump",
+  "connection_standard": "MCS-1",
+  "parameters": {
+    "incline": {
+      "type": "number",
+      "label": "Take-off angle",
+      "default": 20,
+      "min": 8,
+      "max": 35,
+      "step": 1,
+      "unit": "deg"
+    },
+    "height": {
+      "type": "number",
+      "label": "Lip height",
+      "default": 30,
+      "min": 10,
+      "max": 80,
+      "step": 5,
+      "unit": "mm"
+    },
+    "elevation": {
+      "type": "number",
+      "label": "Height off the ground",
+      "default": 0,
+      "min": 0,
+      "max": 150,
+      "step": 5,
+      "unit": "mm",
+      "advanced": true
+    },
+    "width": {
+      "type": "number",
+      "label": "Track width",
+      "default": 60,
+      "min": 40,
+      "max": 120,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_height": {
+      "type": "number",
+      "label": "Side wall height",
+      "default": 8,
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_thickness": {
+      "type": "number",
+      "label": "Side wall thickness",
+      "default": 2.4,
+      "min": 1.2,
+      "max": 5,
+      "step": 0.2,
+      "unit": "mm",
+      "shared": true,
+      "advanced": true
+    }
+  },
+  "connections": {
+    "a": "standard_track"
+  },
+  "export_formats": [
+    "stl",
+    "3mf"
+  ]
+}
