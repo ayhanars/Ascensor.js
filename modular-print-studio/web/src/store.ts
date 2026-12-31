@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry } from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { create } from 'zustand'
 import { api, ApiError } from './api'
-import { findLinks, normalise, poseAgainst, snap, toWorld, walk, type Placed, type PortRef, type WorldPort } from './layout'
+import { findLinks, gridFor, MATES, normalise, poseAgainst, snap, toWorld, walk, type Placed, type PortRef, type WorldPort } from './layout'
 import { storage } from './storage'
 import type { Design, Params, Piece, Port, Pose, Printer, ProjectInfo, Summary, Template, Value } from './types'
 
@@ -17,7 +17,6 @@ const HISTORY_LIMIT = 100
 
 export const emptyDesign = (): Design => ({
   schema_version: 1,
-  category: 'track',
   mcs_version: 'MCS-1',
   printer: { profile_id: 'creality-ender-3', custom: null, nozzle: 0.4, bed_clearance: 5 },
   vehicle: { width: 32, length: 75, height: 25, side_clearance: 4 },
@@ -69,6 +68,22 @@ export function placed(p: Piece): Placed {
   return { id: p.id, pose: p.pose, ports: shapeOf(p)?.ports ?? [] }
 }
 
+/** Compartment sizes that suit a car: room to grip it, and to clear the lip. */
+export function roomFor(v: Design['vehicle'], parking: Value): Params {
+  const [across, along] = parking === 'side-on' ? [v.length, v.width] : [v.width, v.length]
+  const within = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.ceil(n)))
+  return {
+    opening_width: within(across + 2 * v.side_clearance, 38, 260),
+    opening_height: within(v.height + 6, 20, 140),
+    depth: within(along + 12, 30, 270),
+  }
+}
+export const pitchOf = (p: Params): [number, number] => {
+  const wall = 2 * (p.wall_thickness as number)
+  return [(p.opening_width as number) + wall, (p.opening_height as number) + wall]
+}
+export const isGarage = (t?: Template) => t?.category === 'garage'
+
 /** The setting that raises a whole piece (a bridge calls it "height"). */
 const liftParam = (t: Template) => ('elevation' in t.parameters ? 'elevation' : t.generator === 'bridge' ? 'height' : null)
 
@@ -106,6 +121,10 @@ interface State {
   remove(id: string): void
   setParam(id: string, name: string, value: Value): Promise<string | null>
   setShared(name: string, value: number): Promise<string | null>
+  setMany(id: string, params: Params): Promise<string | null>
+  expand(id: string, cars: number, where: 'right' | 'top'): Promise<void>
+  setPrinted(ids: string[], printed: boolean): void
+  startGarage(templateId: string, cars: number): Promise<void>
   turnAround(id: string): Promise<void>
   rotate(id: string, by: number): void
   dragTo(id: string, pose: Pose): void
@@ -159,6 +178,9 @@ export const useStudio = create<State>((set, get) => {
   /** Swap in edited pieces, then re-seat everything connected to them. */
   async function reseat(changed: Piece[], anchor: string): Promise<Piece[]> {
     const before = get().design.modules
+    const made = changed.find((c) => c.printed)
+    if (made)
+      throw new ApiError(`#${before.findIndex((p) => p.id === made.id) + 1} is already printed, so this size is fixed. Untick "Already printed" to change it.`)
     const { links } = findLinks(before.map(placed))
     const now = new Map(before.map((p) => [p.id, p]))
     for (const p of changed) {
@@ -187,16 +209,38 @@ export const useStudio = create<State>((set, get) => {
     return before.map((p) => now.get(p.id)!)
   }
 
-  /** Where the next piece goes: the chosen open end, or the latest one. */
-  function nextEnd(): WorldPort | null {
+  /** Where the next piece goes: the chosen open end, or the latest one that fits it. */
+  function nextEnd(ports: Port[]): WorldPort | null {
     const { design, target, selected } = get()
-    const { open } = findLinks(design.modules.map(placed))
+    const open = findLinks(design.modules.map(placed)).open.filter((o) => ports.some((p) => MATES[p.type] === o.type) && !(o.type === 'grid_bottom' && o.elevation < 1))
     return (
       open.find((o) => o.piece === target?.piece && o.port === target.port) ??
       open.findLast((o) => o.piece === selected) ??
       open.at(-1) ??
       null
     )
+  }
+
+  /** This piece and everything joined to it. */
+  function walkAll(id: string): string[] {
+    const { links } = findLinks(get().design.modules.map(placed))
+    return [id, ...walk(id, links).map((s) => s.to.piece)]
+  }
+
+  /** A piece with new settings, and joined garages that must share some of them. */
+  function joined(p: Piece, change: Params): Piece[] {
+    const specs = template(p).parameters
+    const linked = Object.fromEntries(
+      Object.entries(change).filter(([k, v]) => {
+        const spec = specs[k]
+        return spec.type === 'number' && spec.linked && v !== p.params[k]
+      }),
+    )
+    const others = Object.keys(linked).length ? walkAll(p.id).slice(1) : []
+    return [
+      { ...p, params: { ...p.params, ...change } },
+      ...get().design.modules.filter((m) => others.includes(m.id)).map((m) => ({ ...m, params: { ...m.params, ...linked } })),
+    ]
   }
 
   function edit(make: () => Promise<{ pieces: Piece[]; extra?: Partial<State> }>, key = ''): Promise<string | null> {
@@ -214,7 +258,11 @@ export const useStudio = create<State>((set, get) => {
     if (error) get().notify(error, 'error')
   }
 
-  async function show(design: Design, extra: Partial<State>) {
+  async function show(saved: Design, extra: Partial<State>) {
+    // Projects from before garages existed don't have these two fields.
+    const modules = saved.modules.map((m) => ({ ...m, pose: { ...m.pose, z: m.pose.z ?? 0 }, printed: m.printed ?? false }))
+    const design = { ...saved, modules }
+    if (extra.savedDesign === saved) extra = { ...extra, savedDesign: design }
     await Promise.all(design.modules.map(buildShape))
     lastEdit = { key: '', at: 0 }
     set({ design, past: [], future: [], selected: null, target: null, drag: null, fitView: get().fitView + 1, ...extra })
@@ -227,7 +275,7 @@ export const useStudio = create<State>((set, get) => {
     ready: false,
     loadError: null,
     projectId: null,
-    name: 'My track',
+    name: 'My project',
     design: emptyDesign(),
     savedDesign: null,
     savedName: '',
@@ -276,23 +324,32 @@ export const useStudio = create<State>((set, get) => {
         await edit(async () => {
           const { design, templates } = get()
           const t = templates.find((x) => x.model_id === templateId)!
-          const end = nextEnd()
           // Follow the track's shared width and walls.
-          const model = design.modules[0]
-          const shared = Object.fromEntries(
+          const model = design.modules.find((m) => template(m).category === t.category)
+          const shared: Params = Object.fromEntries(
             Object.entries(t.parameters).flatMap(([k, s]) => (model && s.type === 'number' && s.shared ? [[k, model.params[k]]] : [])),
           )
+          if (isGarage(t)) Object.assign(shared, roomFor(design.vehicle, given.parking ?? t.parameters.parking.default))
           const draft: Piece = {
             id: newId(),
             template_id: t.model_id,
             template_version: t.version,
             params: { ...shared, ...given },
-            pose: { x: 0, y: 0, rotation: 0 },
+            pose: { x: 0, y: 0, z: 0, rotation: 0 },
+            printed: false,
+          }
+          const { ports: kinds } = await buildShape(draft)
+          const end = nextEnd(kinds)
+          if (end && isGarage(t)) {
+            // Match the compartments of the garage it joins.
+            const host = design.modules.find((m) => m.id === end.piece)!
+            for (const [k, s] of Object.entries(t.parameters)) if (s.type === 'number' && s.linked) draft.params[k] = host.params[k]
           }
           let piece = { ...draft, params: (await buildShape(draft)).params }
+          if (!end && design.modules.length) piece.pose = { ...piece.pose, x: Math.ceil((rightEdge(design.modules) + 40) / 10) * 10 }
           if (end) {
             const ports = shapeOf(piece)!.ports
-            const by = (byFarEnd ? ports.at(-1) : ports[0])!
+            const by = (byFarEnd ? ports.at(-1) : ports.find((p) => MATES[p.type] === end.type))!
             try {
               piece = await lift(piece, by.id, end.elevation)
             } catch {
@@ -303,7 +360,8 @@ export const useStudio = create<State>((set, get) => {
           const first = design.modules.length === 0
           return {
             pieces: [...design.modules, piece],
-            extra: { selected: piece.id, target: null, ...(first ? { fitView: get().fitView + 1 } : {}) },
+            // Garages are big: bring the new one into view.
+            extra: { selected: piece.id, target: null, ...(first || isGarage(t) ? { fitView: get().fitView + 1 } : {}) },
           }
         }),
       )
@@ -327,14 +385,47 @@ export const useStudio = create<State>((set, get) => {
       edit(async () => {
         const p = get().design.modules.find((m) => m.id === id)
         if (!p) return { pieces: get().design.modules }
-        return { pieces: await reseat([{ ...p, params: { ...p.params, [name]: value } }], id) }
+        return { pieces: await reseat(joined(p, { [name]: value }), id) }
       }, `${id}.${name}`),
 
     setShared: (name, value) =>
       edit(async () => {
-        const all = get().design.modules
+        const all = get().design.modules.filter((p) => name in p.params && !isGarage(template(p)))
         return { pieces: await reseat(all.map((p) => ({ ...p, params: { ...p.params, [name]: value } })), all[0]?.id ?? '') }
       }, `shared.${name}`),
+
+    setMany: (id, params) =>
+      edit(async () => {
+        const p = get().design.modules.find((m) => m.id === id)!
+        return { pieces: await reseat(joined(p, params), id) }
+      }),
+
+    async expand(id, cars, where) {
+      const { modules } = get().design
+      const group = new Set(walkAll(id))
+      const { open } = findLinks(modules.map(placed))
+      // The outermost free side of these garages, in line with the chosen one if possible.
+      const sides = open.filter((o) => o.type === `grid_${where}` && group.has(o.piece))
+      const end = sides.find((o) => o.piece === id) ?? sides.at(-1)
+      if (!end) return get().notify('There is no free side here. Try the other direction.', 'error')
+      const host = modules.find((m) => m.id === end.piece)!
+      const { columns, rows } = host.params as Record<string, number>
+      const size = where === 'right' ? { rows, columns: Math.ceil(cars / rows) } : { columns, rows: Math.ceil(cars / columns) }
+      if (Math.max(size.rows, size.columns) > 20) return get().notify('That is too many for one step. Add them in smaller groups.', 'error')
+      set({ target: { piece: end.piece, port: end.port }, selected: null })
+      await get().add(host.template_id, { ...host.params, ...size })
+    },
+
+    setPrinted: (ids, printed) =>
+      void edit(async () => ({ pieces: get().design.modules.map((m) => (ids.includes(m.id) ? { ...m, printed } : m)) })),
+
+    async startGarage(templateId, cars) {
+      await get().start('empty')
+      const t = get().templates.find((x) => x.model_id === templateId)!
+      const room = roomFor(get().design.vehicle, t.parameters.parking.default)
+      await get().add(templateId, gridFor(cars, pitchOf({ ...room, wall_thickness: t.parameters.wall_thickness.default })))
+      set({ past: [] })
+    },
 
     async turnAround(id) {
       report(
@@ -368,7 +459,7 @@ export const useStudio = create<State>((set, get) => {
       const piece = modules.find((m) => m.id === id)
       if (!piece) return
       const others = modules.filter((m) => m.id !== id).map(placed)
-      set({ drag: { id, pose: snap({ ...placed(piece), pose }, others, 30) ?? pose }, selected: id, target: null })
+      set({ drag: { id, pose: snap({ ...placed(piece), pose }, others, 30) ?? { ...pose, z: 0 } }, selected: id, target: null })
     },
 
     async drop() {
@@ -407,7 +498,7 @@ export const useStudio = create<State>((set, get) => {
 
     async start(starterId) {
       const { printer, vehicle, fit } = get().design
-      await show({ ...emptyDesign(), printer, vehicle, fit }, { projectId: null, savedDesign: null, savedName: '', name: 'My track', summary: null })
+      await show({ ...emptyDesign(), printer, vehicle, fit }, { projectId: null, savedDesign: null, savedName: '', name: 'My project', summary: null })
       for (const [t, params, far] of STARTERS.find((s) => s.id === starterId)!.pieces) await get().add(t, params, far)
       set({ selected: null, past: [], fitView: get().fitView + 1 })
     },
@@ -416,7 +507,7 @@ export const useStudio = create<State>((set, get) => {
 
     async save() {
       const { projectId, design } = get()
-      const name = get().name.trim() || 'My track'
+      const name = get().name.trim() || 'My project'
       const p = await api.save(projectId, name, design)
       set({ projectId: p.id, savedDesign: design, savedName: name, name })
       return p.id
@@ -429,15 +520,24 @@ export const useStudio = create<State>((set, get) => {
   }
 })
 
+/** Corners of a piece's bounding box on the ground, in the scene. */
+function corners(p: Piece) {
+  const g = shapeOf(p)!.geometry
+  if (!g.boundingBox) g.computeBoundingBox()
+  const { min, max } = g.boundingBox!
+  return [min.x, max.x].flatMap((x) => [min.y, max.y].map((y) => toWorld(placed(p), { id: '', x, y, rotation: 0, elevation: 0, type: '' })))
+}
+const rightEdge = (pieces: Piece[]) => Math.max(...pieces.flatMap((p) => corners(p).map((c) => c.x)))
+
 function spin(p: Piece, by: number): Piece {
   // Turn about the middle of the piece rather than its first end.
   const g = shapeOf(p)!.geometry
   if (!g.boundingBox) g.computeBoundingBox()
   const { min, max } = g.boundingBox!
-  const mid: Port = { id: '', x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, rotation: 0, elevation: 0 }
+  const mid: Port = { id: '', x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, rotation: 0, elevation: 0, type: '' }
   const centre = toWorld(placed(p), mid)
   const rotation = normalise(p.pose.rotation + by)
-  return { ...p, pose: poseAgainst(mid, { x: centre.x, y: centre.y, rotation: rotation + 180 }) }
+  return { ...p, pose: { ...poseAgainst(mid, { x: centre.x, y: centre.y, rotation: rotation + 180, elevation: 0 }), z: p.pose.z } }
 }
 
 export const isDirty = (s: State) => s.design.modules.length > 0 && (s.design !== s.savedDesign || s.name !== s.savedName)

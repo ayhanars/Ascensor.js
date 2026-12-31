@@ -2,6 +2,11 @@
   "model_id": "TR17",
   "name": "Splitter",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M4 20h9C22 20 26 10 35 9M13 20c9 0 13 10 22 11",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Junctions",
   "description": "One lane becomes two.",

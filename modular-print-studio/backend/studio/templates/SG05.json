@@ -1,0 +1,118 @@
+{
+  "model_id": "SG05",
+  "name": "Wall Display",
+  "category": "garage",
+  "tier": "free",
+  "icon": {
+    "path": "M5 6H35V34H5ZM5 15H35M5 25H35M20 6V34",
+    "filled": false
+  },
+  "version": "1.0",
+  "group": "Garages",
+  "description": "Screws to the wall, cars side on so you can see them.",
+  "generator": "storage_grid",
+  "connection_standard": "MCS-1",
+  "parameters": {
+    "columns": {
+      "type": "number",
+      "label": "Cars per row",
+      "default": 2,
+      "min": 1,
+      "max": 20,
+      "step": 1,
+      "unit": "count"
+    },
+    "rows": {
+      "type": "number",
+      "label": "Rows",
+      "default": 5,
+      "min": 1,
+      "max": 20,
+      "step": 1,
+      "unit": "count"
+    },
+    "cover": {
+      "type": "choice",
+      "label": "Front",
+      "default": "open",
+      "options": [
+        "open",
+        "window",
+        "closed"
+      ]
+    },
+    "mount": {
+      "type": "choice",
+      "label": "Stands on",
+      "default": "wall",
+      "options": [
+        "table",
+        "wall"
+      ]
+    },
+    "parking": {
+      "type": "choice",
+      "label": "Cars face",
+      "default": "side-on",
+      "options": [
+        "nose-in",
+        "side-on"
+      ],
+      "advanced": true
+    },
+    "opening_width": {
+      "type": "number",
+      "label": "Opening width",
+      "default": 83,
+      "min": 38,
+      "max": 260,
+      "step": 1,
+      "unit": "mm",
+      "linked": true,
+      "advanced": true
+    },
+    "opening_height": {
+      "type": "number",
+      "label": "Opening height",
+      "default": 31,
+      "min": 20,
+      "max": 140,
+      "step": 1,
+      "unit": "mm",
+      "linked": true,
+      "advanced": true
+    },
+    "depth": {
+      "type": "number",
+      "label": "Inside depth",
+      "default": 44,
+      "min": 30,
+      "max": 270,
+      "step": 1,
+      "unit": "mm",
+      "linked": true,
+      "advanced": true
+    },
+    "wall_thickness": {
+      "type": "number",
+      "label": "Wall thickness",
+      "default": 1.6,
+      "min": 1.2,
+      "max": 4,
+      "step": 0.2,
+      "unit": "mm",
+      "linked": true,
+      "advanced": true
+    }
+  },
+  "connections": {
+    "left": "storage_grid_1",
+    "right": "storage_grid_1",
+    "bottom": "storage_grid_1",
+    "top": "storage_grid_1"
+  },
+  "export_formats": [
+    "stl",
+    "3mf"
+  ]
+}

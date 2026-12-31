@@ -2,6 +2,11 @@
   "model_id": "TR15",
   "name": "Bridge",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M3 11H37V31H31V24L26 17H14L9 24V31H3Z",
+    "filled": true
+  },
   "version": "1.0",
   "group": "Structures",
   "description": "Raised track with room for another track below.",

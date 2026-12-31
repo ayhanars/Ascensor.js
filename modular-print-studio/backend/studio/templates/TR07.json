@@ -2,6 +2,11 @@
   "model_id": "TR07",
   "name": "S-Curve",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M4 29c16 0 16-18 32-18",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Curves",
   "description": "Shifts the track sideways.",

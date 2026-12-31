@@ -2,6 +2,11 @@
   "model_id": "TR21",
   "name": "Crossroad",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M5 20h30M20 5v30",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Junctions",
   "description": "Two tracks cross at the same level.",

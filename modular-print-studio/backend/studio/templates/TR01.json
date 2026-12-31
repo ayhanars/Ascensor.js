@@ -2,6 +2,11 @@
   "model_id": "TR01",
   "name": "Straight Track",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M6 20h28",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Straights",
   "description": "A plain straight piece.",

@@ -1,7 +1,7 @@
 # Modular Print Studio
 
-Design a modular 1:64 car track in the browser and download print-ready files, with
-no CAD knowledge needed. A standalone app; it shares no code with the rest of this
+Design modular 1:64 car tracks, garages and wall organizers in the browser and download
+print-ready files, with no CAD knowledge needed. A standalone app; it shares no code with the rest of this
 repository.
 
 ## Run it
@@ -55,14 +55,17 @@ designer.
 | Export | STL, 3MF, PDF guide and JSON in one ZIP, each STL re-read and checked before download. |
 | Projects | Save, open, rename, duplicate, delete. No version history. |
 | Accounts, plans and payments, analytics | Not started. Projects belong to a random key in the browser. |
-| Smart Garage | Not started. |
+| Smart Garage | First version: 6 templates, sized from the number of cars and their size, open / window / closed lift-off fronts, table or wall, Expand Garage, printed parts left out of later downloads. |
+| Smart Garage, still missing | Sliding and hinged doors, drawers, printed text labels. |
+| Parking, Display, Storage, Accessories, City, Custom builder | Not started (V2 / V3 in the PRD extension). Wall Display covers a small part of Display. |
+| Free / premium templates | Every template has a `tier`, shown in the library. All are free; nothing is charged or enforced. |
 
 ### Before trusting a big print
 
 The connector gaps (0.10 / 0.18 / 0.28 mm) are starting guesses. Print the **fit test**
 (Settings > Connector fit), try the key in each pocket, then adjust `FIT_PRESETS` in
-`backend/studio/mcs.py`. Do this before adding more modules or the garage: changing the
-connector later would break tracks people have already printed.
+`backend/studio/mcs.py`. Do this before printing anything big: changing the connector later
+would break what people have already printed.
 
 Nothing here has been assessed for child safety. The connector keys are small parts.
 
@@ -79,6 +82,10 @@ template JSON + settings -> generator -> path + section -> sweep -> solid
 - `backend/studio/templates/`: one JSON file per module, checked against `_schema.json`.
 - `backend/studio/generators.py`: the geometry rules. Most modules are only a path and a
   height profile. Raised modules are solid to the ground, so all print without supports.
+- `backend/studio/garage.py`: compartments. Each takes exactly one pitch, however a garage
+  is split, and has a key pocket in the middle of every outer edge of its back. That is
+  why parts printed later fit those printed before. On a wall, the screws carry the
+  weight and the wall holds the keys in.
 - `backend/studio/design.py`: splitting, connections, overlaps, car and printer checks.
   Oversized modules are rebuilt as shorter pieces with real connectors, not sliced.
 - `backend/studio/export.py`, `guide.py`, `jobs.py`: files, assembly guide, export jobs.
@@ -86,7 +93,9 @@ template JSON + settings -> generator -> path + section -> sweep -> solid
   them, by the studio and again, independently, by the server.
 
 To add a module, add a template file; if no existing generator fits, add one to
-`GENERATORS`. The test suite then covers it at its minimum, default and maximum settings.
+`GENERATORS` in `templates/__init__.py` and `web/src/engine/design.ts`. The server edition
+shows new templates without a new front end; the hosted page has to be rebuilt.
+A new kind of connection also needs an entry in both `MATES` tables. The test suite then covers it at its minimum, default and maximum settings.
 
 ### Differences from the PRD's suggested stack
 

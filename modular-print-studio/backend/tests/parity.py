@@ -67,6 +67,25 @@ def _designs():
     crossing["modules"] += [{**crossing["modules"][0], "id": "b", "pose": {"x": 60, "y": -50, "rotation": 80}},
                             {**crossing["modules"][0], "id": "c", "pose": {"x": 156, "y": 2, "rotation": 5}}]  # fmt: skip
     yield crossing
+    small = {"rows": 4, "columns": 2}
+    pitch = 34.2
+    yield {
+        "modules": [
+            {"id": "a", "template_id": "SG01", "printed": True},
+            {"id": "b", "template_id": "SG02", "params": {"rows": 5, "columns": 6}, "pose": {"x": 172.8}},
+            {"id": "c", "template_id": "SG01", "params": small, "pose": {"z": 5 * pitch}},
+            {"id": "d", "template_id": "SG05", "pose": {"x": -400, "y": 30, "rotation": 90}},
+            {"id": "t", "template_id": "TR01", "pose": {"x": 0, "y": -200}},
+        ],
+    }  # fmt: skip
+    yield {
+        "modules": [
+            {"id": "a", "template_id": "SG04"},
+            {"id": "b", "template_id": "SG04", "params": {"opening_height": 40}, "pose": {"x": 172.8}},
+            {"id": "c", "template_id": "SG06", "pose": {"x": 900, "z": 50}},
+            {"id": "d", "template_id": "SG03", "params": {"depth": 260, "opening_width": 80}, "pose": {"x": 1200}},
+        ],
+    }  # fmt: skip
 
 
 def generate() -> dict:

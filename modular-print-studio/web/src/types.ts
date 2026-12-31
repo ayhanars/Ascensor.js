@@ -8,9 +8,10 @@ export interface NumberSpec {
   min: number
   max: number
   step: number
-  unit: 'mm' | 'deg'
+  unit: 'mm' | 'deg' | 'count'
   advanced?: boolean
-  shared?: boolean
+  shared?: boolean // one value for the whole track
+  linked?: boolean // one value for all joined garages
 }
 export interface ChoiceSpec {
   type: 'choice'
@@ -24,6 +25,9 @@ export type ParamSpec = NumberSpec | ChoiceSpec
 export interface Template {
   model_id: string
   name: string
+  category: string
+  tier: 'free' | 'premium'
+  icon: { path: string; filled: boolean }
   version: string
   group: string
   description: string
@@ -46,11 +50,13 @@ export interface Port {
   y: number
   rotation: number
   elevation: number
+  type: string
 }
 
 export interface Pose {
   x: number
   y: number
+  z: number // height, for garages; tracks have their own setting
   rotation: number
 }
 
@@ -60,13 +66,13 @@ export interface Piece {
   template_version: string
   params: Params
   pose: Pose
+  printed: boolean
 }
 
 export type FitPreset = 'tight' | 'standard' | 'loose' | 'custom'
 
 export interface Design {
   schema_version: 1
-  category: 'track'
   mcs_version: 'MCS-1'
   printer: {
     profile_id: string
@@ -93,6 +99,7 @@ export interface Summary {
   part_count: number
   size: number[]
   open_ends: number
+  capacity: number
   estimate: { grams: number; minutes: number; note: string }
 }
 

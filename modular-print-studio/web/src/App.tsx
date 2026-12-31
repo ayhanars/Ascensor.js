@@ -73,7 +73,7 @@ function Status() {
   const errors = summary.issues.filter((i) => i.severity === 'error').length
   const notes = summary.issues.length - errors
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
-  const text = errors ? `${plural(errors, 'problem')} to fix` : notes ? `Ready to print, ${plural(notes, 'note')}` : 'Ready to print'
+  const text = !summary.part_count && !errors ? 'Everything is printed' : errors ? `${plural(errors, 'problem')} to fix` : notes ? `Ready to print, ${plural(notes, 'note')}` : 'Ready to print'
   return (
     <div className={`status ${errors ? 'bad' : 'good'}`}>
       <button aria-expanded={open} disabled={!summary.issues.length} onClick={() => setOpen(!open)}>
@@ -156,7 +156,7 @@ export function App() {
     }
   }
   const leave = (next: Open) => {
-    // Starting or opening another track replaces this one.
+    // Starting or opening another project replaces this one.
     if (dirty) setLeaving(next)
     else setDialog(next)
   }
@@ -192,7 +192,7 @@ export function App() {
         <div className="stage-tools">
           <button onClick={() => useStudio.setState((s) => ({ fitView: s.fitView + 1 }))}>Fit view</button>
         </div>
-        {!empty && <p className="hint">New pieces attach to the open end you click. Drag a piece to move it.</p>}
+        {!empty && <p className="hint">New pieces attach at the white dot you click. Drag a piece to move it.</p>}
       </main>
       <aside className="right" aria-label="Settings"><Settings /></aside>
 
@@ -205,7 +205,7 @@ export function App() {
       <Notice />
       {leaving && (
         <Dialog title="Unsaved changes" onClose={() => setLeaving(null)}>
-          <p>If you open or start another track, your latest changes to this one will be lost.</p>
+          <p>If you open or start another project, your latest changes to this one will be lost.</p>
           <div className="actions">
             <button className="primary" onClick={() => setLeaving(null)}>Keep editing</button>
             <button onClick={() => { setDialog(leaving); setLeaving(null) }}>Continue without saving</button>

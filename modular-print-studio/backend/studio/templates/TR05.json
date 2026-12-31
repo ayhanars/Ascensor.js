@@ -2,6 +2,11 @@
   "model_id": "TR05",
   "name": "Sharp Curve",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M7 31h8a15 15 0 0 0 15-15V8",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Curves",
   "description": "A tight corner.",

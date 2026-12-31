@@ -2,6 +2,11 @@
   "model_id": "TR09",
   "name": "Big Ramp",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M4 32C18 32 22 8 36 8V32Z",
+    "filled": true
+  },
   "version": "1.0",
   "group": "Hills & ramps",
   "description": "A tall climb. Turn it around to go down.",

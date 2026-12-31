@@ -2,6 +2,11 @@
   "model_id": "TR06",
   "name": "Banked Curve",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M7 31h8a15 15 0 0 0 15-15V8M14 36h4a18 18 0 0 0 18-18v-4",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Curves",
   "description": "A leaning corner that keeps fast cars on track.",

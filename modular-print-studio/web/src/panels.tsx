@@ -1,44 +1,35 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api } from './api'
 import { GROUP_COLORS } from './Scene'
-import { shapeOf, useStudio } from './store'
-import type { FitPreset, NumberSpec, ParamSpec, Template, Value } from './types'
+import { gridFor } from './layout'
+import { isGarage, pitchOf, roomFor, shapeOf, useStudio } from './store'
+import type { Design, FitPreset, NumberSpec, ParamSpec, Piece, Value } from './types'
 
-// Small drawings: from above for flat pieces, from the side for hills.
-const GLYPHS: Record<string, ReactNode> = {
-  TR01: <path d="M6 20h28" />,
-  TR02: <path d="M2 20h36" />,
-  TR03: <path d="M13 20h14" />,
-  TR04: <path d="M5 27Q22 27 34 14" />,
-  TR05: <path d="M7 31h8a15 15 0 0 0 15-15V8" />,
-  TR06: <path d="M7 31h8a15 15 0 0 0 15-15V8M14 36h4a18 18 0 0 0 18-18v-4" />,
-  TR07: <path d="M4 29c16 0 16-18 32-18" />,
-  TR08: <path className="side" d="M4 30C18 30 22 20 36 20V30Z" />,
-  TR09: <path className="side" d="M4 32C18 32 22 8 36 8V32Z" />,
-  TR10: <path className="side" d="M4 30C16 30 24 24 34 14V30Z" />,
-  TR11: <path className="side" d="M6 14C16 24 24 30 36 30H6Z" />,
-  TR12: <path className="side" d="M3 30C13 30 13 14 20 14S27 30 37 30Z" />,
-  TR13: <path className="side" d="M3 12C13 12 13 25 20 25S27 12 37 12V31H3Z" />,
-  TR14: <path className="side" d="M7 31V19L15 10H25L33 19V31H27V21L23 16H17L13 21V31Z" />,
-  TR15: <path className="side" d="M3 11H37V31H31V24L26 17H14L9 24V31H3Z" />,
-  TR17: <path d="M4 20h9C22 20 26 10 35 9M13 20c9 0 13 10 22 11" />,
-  TR18: <path d="M36 20h-9C18 20 14 10 5 9M27 20c-9 0-13 10-22 11" />,
-  TR19: <path d="M3 20c7 0 7-9 17-9s10 9 17 9" />,
-  TR20: <path d="M5 20h30M18 13v14M22 13v14" />,
-  TR21: <path d="M5 20h30M20 5v30" />,
-}
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1)
+const CATEGORIES: Record<string, string> = { track: 'Tracks', garage: 'Garages' }
 
 export function Library({ onAdded }: { onAdded?: () => void }) {
   const templates = useStudio((s) => s.templates)
   const add = useStudio((s) => s.add)
-  const groups = [...new Set(templates.map((t) => t.group))]
+  const hasGarage = useStudio((s) => s.design.modules.length > 0 && s.design.modules.every((m) => m.template_id.startsWith('SG')))
+  const [chosen, choose] = useState<string | null>(null)
+  const category = chosen ?? (hasGarage ? 'garage' : 'track')
+  const categories = [...new Set(templates.map((t) => t.category))].sort((a, b) => Object.keys(CATEGORIES).indexOf(a) - Object.keys(CATEGORIES).indexOf(b))
+  const groups = [...new Set(templates.filter((t) => t.category === category).map((t) => t.group))]
   const order = Object.keys(GROUP_COLORS)
   groups.sort((a, b) => order.indexOf(a) - order.indexOf(b))
   return (
-    <nav className="library" aria-label="Track pieces">
+    <nav className="library" aria-label="Pieces">
+      <div className="segments" role="group" aria-label="Product">
+        {categories.map((c) => (
+          <button key={c} aria-pressed={c === category} onClick={() => choose(c)}>
+            {CATEGORIES[c] ?? capital(c)}
+          </button>
+        ))}
+      </div>
       {groups.map((g) => (
         <section key={g}>
-          <h2>{g}</h2>
+          {groups.length > 1 && <h2>{g}</h2>}
           <ul>
             {templates
               .filter((t) => t.group === g)
@@ -46,9 +37,10 @@ export function Library({ onAdded }: { onAdded?: () => void }) {
                 <li key={t.model_id}>
                   <button className="tile" title={t.description} onClick={() => void add(t.model_id).then(onAdded)}>
                     <svg viewBox="0 0 40 40" aria-hidden style={{ color: GROUP_COLORS[g] }}>
-                      {GLYPHS[t.model_id]}
+                      <path className={t.icon.filled ? 'side' : category === 'garage' ? 'thin' : undefined} d={t.icon.path} />
                     </svg>
                     <span>{t.name}</span>
+                    {t.tier === 'premium' && <small>Premium</small>}
                   </button>
                 </li>
               ))}
@@ -59,7 +51,7 @@ export function Library({ onAdded }: { onAdded?: () => void }) {
   )
 }
 
-const UNIT = { mm: 'mm', deg: '°' }
+const UNIT = { mm: 'mm', deg: '°', count: '' }
 
 /** Slider plus number box. Reports changes shortly after the last movement. */
 function NumberControl({ spec, value, onChange }: { spec: NumberSpec; value: number; onChange: (v: number) => Promise<string | null> }) {
@@ -78,7 +70,8 @@ function NumberControl({ spec, value, onChange }: { spec: NumberSpec; value: num
     clearTimeout(timer.current)
     const n = Number(text)
     if (text.trim() === '' || !Number.isFinite(n)) return setError('Enter a number.')
-    if (n < spec.min || n > spec.max) return setError(`Choose between ${spec.min} and ${spec.max} ${UNIT[spec.unit]}.`)
+    if (n < spec.min || n > spec.max) return setError(`Choose between ${spec.min} and ${spec.max}${spec.unit === 'count' ? '' : ` ${UNIT[spec.unit]}`}.`)
+    if (spec.unit === 'count' && !Number.isInteger(n)) return setError('Enter a whole number.')
     const mine = ++latest.current
     timer.current = setTimeout(async () => {
       const problem = await onChange(n)
@@ -117,41 +110,79 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
   )
 }
 
-const capital = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 function ParamControl({ spec, value, onChange }: { spec: ParamSpec; value: Value; onChange: (v: Value) => Promise<string | null> }) {
   if (spec.type === 'choice') return <Choice label={spec.label} value={String(value)} options={spec.options.map((o) => [o, capital(o)])} onChange={(v) => void onChange(v)} />
   return <NumberControl spec={spec} value={Number(value)} onChange={onChange} />
 }
 
+const cars = (spec: Partial<NumberSpec> = {}): NumberSpec => ({ type: 'number', label: 'Cars it holds', default: 20, min: 1, max: 200, step: 1, unit: 'count', ...spec })
+
+function GarageTools({ piece }: { piece: Piece }) {
+  const { setMany, expand } = useStudio.getState()
+  const vehicle = useStudio((s) => s.design.vehicle)
+  const [extra, setExtra] = useState('20')
+  const holds = (piece.params.columns as number) * (piece.params.rows as number)
+  const room = roomFor(vehicle, piece.params.parking)
+  const fits = Object.entries(room).every(([k, v]) => piece.params[k] === v)
+  const n = Number(extra)
+  const valid = Number.isInteger(n) && n >= 1 && n <= 200
+  return (
+    <>
+      <NumberControl spec={cars()} value={holds} onChange={(v) => setMany(piece.id, gridFor(v, pitchOf(piece.params)))} />
+      <section className="expand" aria-label="Expand garage">
+        <h3>Expand garage</h3>
+        <p className="muted">Adds a matching garage. What you printed before stays as it is.</p>
+        <label>
+          More cars
+          <input type="number" inputMode="numeric" min={1} max={200} value={extra} aria-invalid={!valid} onChange={(e) => setExtra(e.target.value)} />
+        </label>
+        <div className="actions">
+          <button className="primary" disabled={!valid} onClick={() => void expand(piece.id, n, 'right')}>Add beside</button>
+          <button disabled={!valid} onClick={() => void expand(piece.id, n, 'top')}>Add on top</button>
+        </div>
+      </section>
+      {!fits && !piece.printed && (
+        <button onClick={() => void setMany(piece.id, room).then((e) => e && useStudio.getState().notify(e, 'error'))}>Size compartments to my cars</button>
+      )}
+    </>
+  )
+}
+
 function PieceSettings({ id }: { id: string }) {
   const piece = useStudio((s) => s.design.modules.find((m) => m.id === id))
   const template = useStudio((s) => s.templates.find((t) => t.model_id === piece?.template_id))
-  const { setParam, turnAround, duplicate, remove, rotate, select } = useStudio.getState()
+  const { setParam, turnAround, duplicate, remove, rotate, select, setPrinted } = useStudio.getState()
   if (!piece || !template) return null
   const own = Object.entries(template.parameters).filter(([, s]) => !('shared' in s && s.shared))
+  const garage = isGarage(template)
   const control = ([name, spec]: [string, ParamSpec]) => (
     <ParamControl key={`${id}.${name}`} spec={spec} value={piece.params[name]} onChange={(v) => setParam(id, name, v)} />
   )
   return (
     <>
       <button className="link" onClick={() => select(null)}>
-        ← Whole track
+        ← Whole project
       </button>
       <h2 className="title">{template.name}</h2>
       <p className="muted">{template.description}</p>
       <div className="actions">
-        <button onClick={() => void turnAround(id)} title="Attach by the next end. Turns a left curve into a right one, or a climb into a descent.">
+        {!garage && <button onClick={() => void turnAround(id)} title="Attach by the next end. Turns a left curve into a right one, or a climb into a descent.">
           Turn around
-        </button>
-        <button onClick={() => rotate(id, 15)} title="Rotate 15 degrees. Also disconnects the piece.">
-          Rotate 15°
+        </button>}
+        <button onClick={() => rotate(id, garage ? 90 : 15)} title={`Rotate ${garage ? 90 : 15} degrees. Also disconnects the piece.`}>
+          Rotate {garage ? 90 : 15}°
         </button>
         <button onClick={() => void duplicate(id)}>Duplicate</button>
         <button className="danger" onClick={() => remove(id)}>
           Remove
         </button>
       </div>
+      <label className="check">
+        <input type="checkbox" checked={piece.printed} onChange={(e) => setPrinted([id], e.target.checked)} />
+        Already printed
+      </label>
+      {garage && <GarageTools piece={piece} />}
       {own.filter(([, s]) => !s.advanced).map(control)}
       {own.some(([, s]) => s.advanced) && (
         <details>
@@ -163,17 +194,26 @@ function PieceSettings({ id }: { id: string }) {
   )
 }
 
+// Rough sizes: 1:64 cars differ a lot, so measuring is better.
+const CAR_SIZES: [string, Partial<Design['vehicle']>][] = [
+  ['Regular car', { width: 32, length: 75, height: 25 }],
+  ['Wide or long car', { width: 36, length: 85, height: 28 }],
+  ['Truck or van', { width: 35, length: 85, height: 40 }],
+]
+
 const dimension = (label: string, min: number, max: number, step = 1): NumberSpec => ({ type: 'number', label, default: min, min, max, step, unit: 'mm' })
 
-function TrackSettings({ any }: { any: Template }) {
+function ProjectSettings() {
   const design = useStudio((s) => s.design)
   const templates = useStudio((s) => s.templates)
   const fitPresets = useStudio((s) => s.fitPresets)
+  const capacity = useStudio((s) => s.summary?.capacity ?? 0)
   const { setShared, settings, select } = useStudio.getState()
-  const first = design.modules[0]
-  const shared = Object.entries(any.parameters).filter(([, s]) => 'shared' in s && s.shared)
+  const of = (id: string) => templates.find((t) => t.model_id === id)
+  const first = design.modules.find((m) => of(m.template_id)?.category === 'track')
+  const shared = Object.entries((first && of(first.template_id))?.parameters ?? {}).filter(([, s]) => 'shared' in s && s.shared)
   const sharedControl = ([name, spec]: [string, ParamSpec]) => (
-    <ParamControl key={name} spec={spec} value={first.params[name]} onChange={(v) => setShared(name, Number(v))} />
+    <ParamControl key={name} spec={spec} value={first!.params[name]} onChange={(v) => setShared(name, Number(v))} />
   )
   const vehicle = (name: keyof typeof design.vehicle, spec: NumberSpec) => (
     <NumberControl
@@ -188,19 +228,22 @@ function TrackSettings({ any }: { any: Template }) {
   const fits: [FitPreset, string][] = [['tight', 'Tight'], ['standard', 'Standard'], ['loose', 'Loose'], ['custom', 'Custom']] // prettier-ignore
   return (
     <>
-      <h2 className="title">Your track</h2>
-      {first ? (
+      <h2 className="title">Your project</h2>
+      {design.modules.length ? (
         <>
+          {capacity > 0 && <p>Room for <b>{capacity} cars</b> in your garages.</p>}
           {shared.filter(([, s]) => !s.advanced).map(sharedControl)}
-          <details>
-            <summary>Advanced settings</summary>
-            {shared.filter(([, s]) => s.advanced).map(sharedControl)}
-          </details>
+          {first && (
+            <details>
+              <summary>Advanced track settings</summary>
+              {shared.filter(([, s]) => s.advanced).map(sharedControl)}
+            </details>
+          )}
           <h3>Pieces</h3>
           <ol className="pieces">
             {design.modules.map((m) => (
               <li key={m.id}>
-                <button onClick={() => select(m.id)}>{templates.find((t) => t.model_id === m.template_id)?.name}</button>
+                <button onClick={() => select(m.id)}>{of(m.template_id)?.name}{m.printed && <span className="muted"> (printed)</span>}</button>
               </li>
             ))}
           </ol>
@@ -210,7 +253,12 @@ function TrackSettings({ any }: { any: Template }) {
       )}
       <details>
         <summary>Your cars</summary>
-        <p className="muted">We'll warn you when a piece is too narrow, tight or low for them.</p>
+        <p className="muted">New garages are sized for these, and we'll warn you when something is too small for them.</p>
+        <div className="actions">
+          {CAR_SIZES.map(([name, size]) => (
+            <button key={name} onClick={() => settings({ vehicle: { ...useStudio.getState().design.vehicle, ...size } })}>{name}</button>
+          ))}
+        </div>
         {vehicle('width', dimension('Car width', 10, 100))}
         {vehicle('length', dimension('Car length', 20, 250))}
         {vehicle('height', dimension('Car height', 8, 120))}
@@ -253,9 +301,8 @@ export function FitTestButton() {
 
 export function Settings() {
   const selected = useStudio((s) => s.selected)
-  const templates = useStudio((s) => s.templates)
   const known = useStudio((s) => s.design.modules.some((m) => m.id === selected && shapeOf(m)))
-  return <div className="settings">{selected && known ? <PieceSettings id={selected} /> : <TrackSettings any={templates[0]} />}</div>
+  return <div className="settings">{selected && known ? <PieceSettings id={selected} /> : <ProjectSettings />}</div>
 }
 
 export function Issues() {

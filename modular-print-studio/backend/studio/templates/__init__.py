@@ -8,10 +8,14 @@ from pathlib import Path
 import jsonschema
 
 from ..errors import ParameterError
-from ..generators import GENERATORS, Module
+from .. import garage, generators
+from ..generators import Module
 from ..mcs import STANDARDS
 
 HERE = Path(__file__).parent
+
+# Every product family adds its geometry rules here.
+GENERATORS = {**generators.GENERATORS, "storage_grid": garage.storage_grid}
 
 
 @lru_cache
@@ -58,8 +62,10 @@ def resolve(template: dict, given: dict) -> dict:
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise ParameterError(name, f"{spec['label']} must be a number.")
             if not spec["min"] <= value <= spec["max"]:
-                unit = "°" if spec["unit"] == "deg" else " mm"
+                unit = {"deg": "°", "mm": " mm", "count": ""}[spec["unit"]]
                 raise ParameterError(name, f"{spec['label']} must be between {spec['min']:g} and {spec['max']:g}{unit}.")
+            if spec["unit"] == "count" and value != int(value):
+                raise ParameterError(name, f"{spec['label']} must be a whole number.")
             value = float(value)
         out[name] = value
     return out

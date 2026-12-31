@@ -2,6 +2,11 @@
   "model_id": "TR02",
   "name": "Long Straight",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M2 20h36",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Straights",
   "description": "A long run for building up speed.",

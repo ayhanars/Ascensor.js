@@ -15,16 +15,26 @@ from studio.printers import PrinterChoice
 
 ALL = templates.latest()
 IDS = [t["model_id"] for t in ALL]
+TRACKS = [t for t in ALL if t["category"] == "track"]
+TRACK_IDS = [t["model_id"] for t in TRACKS]
 
 
 def extremes(t):
     """Every min/default/max combination of the module's own settings."""
     specs = {k: v for k, v in t["parameters"].items() if k not in ("wall_thickness",)}
+    if t["category"] == "garage":
+        # All sizes on a small grid, then all grids at the normal size.
+        counts = {k: specs.pop(k) for k in ("columns", "rows")}
+        for columns, rows in itertools.product(*[(v["min"], v["default"], v["max"]) for v in counts.values()]):
+            yield {"columns": columns, "rows": rows}
+        fixed = {"columns": 2, "rows": 3}
+    else:
+        fixed = {}
     choices = [
         v["options"] if v["type"] == "choice" else sorted({v["min"], v["default"], v["max"]}) for v in specs.values()
     ]
     for combo in itertools.product(*choices):
-        yield dict(zip(specs, combo))
+        yield {**fixed, **dict(zip(specs, combo))}
 
 
 @pytest.mark.parametrize("t", ALL, ids=IDS)
@@ -52,14 +62,14 @@ def test_exported_stl_is_watertight_and_fits(t):
             assert t["generator"] in ("splitter", "merge"), "only junctions may be unsplittable"
             continue
         for piece in pieces:
-            lying = piece.solid.rotate((0, 0, piece.turn))
+            lying = piece.flat.rotate((0, 0, piece.turn))
             b = lying.bounding_box()
             part = Part("x", "x", lying.translate((-b[0], -b[1], -b[2])), 1)
             assert all(size <= limit + 1e-3 for size, limit in zip(part.size, bed))
             check_stl(stl_bytes(*mesh_of(part.solid)), part)
 
 
-@pytest.mark.parametrize("t", ALL, ids=IDS)
+@pytest.mark.parametrize("t", TRACKS, ids=TRACK_IDS)
 def test_split_loses_and_adds_no_material(t):
     module, whole = _build(t["model_id"], "1.0", ())
     pieces = split(t["model_id"], "1.0", (), (128, 128, 250), 0.18)
@@ -71,7 +81,7 @@ def test_split_loses_and_adds_no_material(t):
     assert total == pytest.approx(whole.volume() - n_faces * pocket_half, rel=2e-3)
 
 
-@pytest.mark.parametrize("t", ALL, ids=IDS)
+@pytest.mark.parametrize("t", TRACKS, ids=TRACK_IDS)
 def test_connection_faces_match_the_standard(t):
     """Just inside each port the cross-section must equal a plain straight's."""
     module, solid = _build(t["model_id"], "1.0", ())

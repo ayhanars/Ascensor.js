@@ -115,29 +115,56 @@ function guide(name: string, r: Compiled): string {
       return `<tr><td><b style="background:${isKey ? '#fff' : COLORS[i % COLORS.length]}">${isKey ? 'K' : i + 1}</b></td><td>${esc(p.label)}</td><td>${p.count}</td><td>${p.size.map((v) => v.toFixed(0)).join(' × ')}</td></tr>`
     })
     .join('')
+  const color = (part: number) => (part < 0 ? '#fff' : COLORS[part % COLORS.length])
+  const number = (part: number) => (part < 0 ? 'printed' : part + 1)
+  const n = (v: number) => v.toFixed(1)
+  /** A drawing with Y up. `unit` is one hundredth of its longer side. */
+  const drawing = ([x0, y0, x1, y1]: number[], body: (unit: number) => string) => {
+    const unit = Math.max(x1 - x0, y1 - y0) / 100
+    return `<svg style="font-size:${n(unit * 3)}px" viewBox="${n(x0 - 2 * unit)} ${n(-y1 - 2 * unit)} ${n(x1 - x0 + 4 * unit)} ${n(y1 - y0 + 4 * unit)}">${body(unit)}</svg>`
+  }
+  const label = (x: number, y: number, part: number) => `<text x="${n(x)}" y="${n(-y)}">${number(part)}</text>`
+  const dot = (x: number, y: number, unit: number) => `<circle cx="${n(x)}" cy="${n(-y)}" r="${n(unit)}"/>`
+
   // Low pieces first, so a bridge is drawn over what passes under it.
-  const shapes = r.placed.map((p) => ({ part: p.part, polys: p.solid.project().toPolygons(), top: p.solid.boundingBox().max[2] })).sort((a, b) => a.top - b.top)
+  const shapes = r.placed
+    .filter((p) => !p.front && !r.parts[p.part]?.name.endsWith('_cover'))
+    .map((p) => ({ part: p.part, polys: p.solid.project().toPolygons(), top: p.solid.boundingBox().max[2] }))
+    .sort((a, b) => a.top - b.top)
   const pts = shapes.flatMap((s) => s.polys.flat())
   const xs = pts.map((p) => p[0])
   const ys = pts.map((p) => p[1])
-  const [x0, x1, y0, y1] = [Math.min(...xs) - 6, Math.max(...xs) + 6, Math.min(...ys) - 6, Math.max(...ys) + 6]
-  const unit = Math.max(x1 - x0, y1 - y0) / 100
-  const n = (v: number) => v.toFixed(1)
-  const drawn = shapes.map((s) => `<path fill="${COLORS[s.part % COLORS.length]}" d="${s.polys.map((q) => `M${q.map(([x, y]) => `${n(x)} ${n(-y)}`).join('L')}Z`).join('')}"/>`).join('')
-  const labels = shapes
-    .map((s) => {
-      const q = s.polys.reduce((a, b) => (b.length > a.length ? b : a))
-      const at = (k: 0 | 1) => q.reduce((sum, p) => sum + p[k], 0) / q.length
-      return `<text x="${n(at(0))}" y="${n(-at(1))}">${s.part + 1}</text>`
-    })
-    .join('')
-  const dots = r.joints.map(([x, y]) => `<circle cx="${n(x)}" cy="${n(-y)}" r="${n(unit)}"/>`).join('')
+  const plan = shapes.length
+    ? drawing([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], (unit) =>
+        [
+          ...shapes.map((s) => `<path fill="${color(s.part)}" d="${s.polys.map((q) => `M${q.map(([x, y]) => `${n(x)} ${n(-y)}`).join('L')}Z`).join('')}"/>`),
+          ...r.joints.map(([x, y]) => dot(x, y, unit)),
+          ...shapes.map((s) => {
+            const q = s.polys.reduce((a, b) => (b.length > a.length ? b : a))
+            const at = (k: 0 | 1) => q.reduce((sum, p) => sum + p[k], 0) / q.length
+            return label(at(0), at(1), s.part)
+          }),
+        ].join(''),
+      )
+    : ''
+  const fronts = r.placed.flatMap((p) => (p.front ? [{ part: p.part, at: p.front }] : []))
+  const walls = [...new Set(fronts.map((f) => f.at[0]))].map((wall) => {
+    const here = fronts.filter((f) => f.at[0] === wall)
+    const span = [1, 2, 3, 4].map((k) => (k < 3 ? Math.min : Math.max)(...here.map((f) => f.at[k] as number)))
+    return drawing(span, (unit) =>
+      [
+        ...here.map(({ part, at: [, x0, z0, x1, z1] }) => `<path fill="${color(part)}" d="M${n(x0)} ${n(-z0)}H${n(x1)}V${n(-z1)}H${n(x0)}Z"/>${label((x0 + x1) / 2, (z0 + z1) / 2, part)}`),
+        ...r.gridJoints.filter((j) => j[0] === wall).map(([, x, z]) => dot(x, z, unit)),
+      ].join(''),
+    )
+  })
   const I = (y: number, fill: string) => `<path transform="translate(60 ${y})" fill="${fill}" d="M-10-7.5H-5V-4H5V-7.5H10V7.5H5V4H-5V7.5H-10Z"/>`
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(name)} - assembly guide</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;color:#1c2430;background:#fff;max-width:800px;margin:32px auto;padding:0 16px}td,th{text-align:left;padding:6px 16px 6px 0}td b{display:inline-block;min-width:26px;text-align:center;border:1px solid #c9d0d9;border-radius:5px}svg{width:100%;max-height:90vh}path{stroke:#1c2430;vector-effect:non-scaling-stroke}circle{fill:#ff6b2c}text{text-anchor:middle;dominant-baseline:middle;font-weight:700;font-size:${n(unit * 3)}px}section{break-inside:avoid}</style>
+<style>body{font:16px/1.5 system-ui,sans-serif;color:#1c2430;background:#fff;max-width:800px;margin:32px auto;padding:0 16px}td,th{text-align:left;padding:6px 16px 6px 0}td b{display:inline-block;min-width:26px;text-align:center;border:1px solid #c9d0d9;border-radius:5px}svg{width:100%;max-height:90vh}path{stroke:#1c2430;vector-effect:non-scaling-stroke}circle{fill:#ff6b2c}text{text-anchor:middle;dominant-baseline:middle;font-weight:700}section{break-inside:avoid}</style>
 <h1>${esc(name)}</h1><section><h2>Parts to print</h2><p>Print every part flat, exactly as it loads.</p><table><tr><th>No.<th>Part<th>Copies<th>Size (mm)</tr>${rows}</table></section>
-${r.joints.length ? `<section><h2>How the pieces join</h2><p>Every joint is the same and uses two connector keys.</p><ol><li>Turn two neighbouring pieces upside down and push their ends together.<li>Press one key into each of the two I-shaped pockets that cross the joint.<li>Turn the joined pieces back over. Continue with the next piece.</ol><svg viewBox="-1 -1 122 68" style="max-width:420px"><rect width="60" height="66" fill="#ffd9a8" stroke="#1c2430" stroke-width=".4"/><rect x="60" width="60" height="66" fill="#b9e3ff" stroke="#1c2430" stroke-width=".4"/>${I(18, '#fff')}${I(48, '#ff6b2c')}<g style="font-weight:400"><text x="92" y="18" font-size="4" style="font-size:4px;font-weight:400">Empty pocket</text><text x="92" y="48" style="font-size:4px;font-weight:400">Key pressed in</text></g></svg><p>Seen from below.</p></section>` : ''}
-<section><h2>Layout from above</h2><p>Numbers match the parts list. An orange dot marks a joint: two keys underneath.</p><svg viewBox="${n(x0)} ${n(-y1)} ${n(x1 - x0)} ${n(y1 - y0)}">${drawn}${dots}${labels}</svg></section></html>`
+${r.joints.length || fronts.length ? `<section><h2>How the pieces join</h2><p>The same connector key is used everywhere.</p>${r.joints.length ? '<h3>Track</h3><ol><li>Turn two neighbouring pieces upside down and push their ends together.<li>Press one key into each of the two I-shaped pockets that cross the joint.<li>Turn the joined pieces back over. Continue with the next piece.</ol>' : ''}${fronts.length ? '<h3>Garages</h3><ol><li>Lay the parts face down, next to each other as in the front view, mirrored left to right.<li>Press one key into every I-shaped pocket that crosses from one part to the next.<li>Stand it up. Wall models: hold it level and mark the wall through the screw holes.<li>Fix every part with its own 4 mm countersunk screws and plugs that suit your wall.</ol>' : ''}<svg viewBox="-1 -1 122 68" style="max-width:420px"><rect width="60" height="66" fill="#ffd9a8" stroke="#1c2430" stroke-width=".4"/><rect x="60" width="60" height="66" fill="#b9e3ff" stroke="#1c2430" stroke-width=".4"/>${I(18, '#fff')}${I(48, '#ff6b2c')}<text x="92" y="18" style="font-size:4px;font-weight:400">Empty pocket</text><text x="92" y="48" style="font-size:4px;font-weight:400">Key pressed in</text></svg><p>Seen from below, or from behind for a garage.</p></section>` : ''}
+${walls.map((w) => `<section><h2>Garage from the front</h2><p>Numbers match the parts list. An orange dot marks a key at the back.</p>${w}</section>`).join('')}
+${plan ? `<section><h2>Layout from above</h2><p>Numbers match the parts list. An orange dot marks a joint: two keys underneath.</p>${plan}</section>` : ''}</html>`
 }
 
 export const folderName = (name: string) => name.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 60) || 'track-project'
@@ -145,8 +172,8 @@ export const folderName = (name: string) => name.replace(/[^\p{L}\p{N}_-]+/gu, '
 export function packageDesign(name: string, design: Design): Uint8Array<ArrayBuffer> {
   return scoped(() => {
     const r = compile(design)
-    if (!design.modules.length) throw new ApiError('Add at least one track piece first.')
-    if (!r.ok) throw new ApiError(r.issues[0].message)
+    if (!design.modules.length) throw new ApiError('Add at least one piece first.')
+    if (!r.ok) throw new ApiError(r.issues.find((i) => i.severity === 'error')?.message ?? 'Everything in this design is already printed.')
     const root = folderName(name)
     const files: Record<string, Uint8Array> = {}
     const meshes = r.parts.map((part) => ({ part, mesh: meshOf(part.solid) }))

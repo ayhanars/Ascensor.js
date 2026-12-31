@@ -32,7 +32,11 @@ function shape(grow: number) {
 
 export const key = (): Solid => extrude(shape(0), MCS.keyHeight)
 
+/** Cutter for a single pocket whose key crosses the face at (x, y). */
+export const pocket = (x: number, y: number, headingDeg: number, clearance: number): Solid =>
+  extrude(shape(clearance), MCS.pocketDepth + 1).rotate([0, 0, headingDeg]).translate([x, y, -1])
+
 export function pockets(x: number, y: number, headingDeg: number, width: number, clearance: number): Solid {
-  const cutter = extrude(shape(clearance), MCS.pocketDepth + 1).translate([0, 0, -1])
+  const cutter = pocket(0, 0, 0, clearance)
   return union([-width / 4, width / 4].map((o) => cutter.translate([0, o, 0]))).rotate([0, 0, headingDeg]).translate([x, y, 0])
 }

@@ -2,6 +2,11 @@
   "model_id": "TR12",
   "name": "Hill",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M3 30C13 30 13 14 20 14S27 30 37 30Z",
+    "filled": true
+  },
   "version": "1.0",
   "group": "Hills & ramps",
   "description": "Up and over.",

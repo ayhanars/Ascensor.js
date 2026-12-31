@@ -9,6 +9,7 @@ Local coordinates: the first connection sits at the origin and travel is +X.
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 import manifold3d as m3
 
@@ -29,6 +30,7 @@ class Port:
     y: float
     rotation: float  # degrees, pointing out of the module
     elevation: float
+    type: str = "track"  # see design.MATES for which types join
 
 
 @dataclass(frozen=True)
@@ -41,6 +43,7 @@ class Module:
     split: str | list[float] = "anywhere"
     path: Path | None = None
     info: dict = field(default_factory=dict)  # facts used by design checks
+    grid: Any = None  # a garage.Grid, for modules made of compartments
 
 
 # ---------------------------------------------------------------- sections
