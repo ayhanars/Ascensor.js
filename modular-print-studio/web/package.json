@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "build:page": "tsc --noEmit && vite build --mode page"
+    "build:page": "tsc --noEmit && vite build --mode page",
+    "test:page": "node page.smoke.mjs"
   },
   "dependencies": {
     "@fontsource/barlow": "^6.0.2",

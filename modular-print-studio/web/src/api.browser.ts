@@ -114,6 +114,15 @@ const rowOf = (name: string, design: Design): Row => ({
 const files = new Map<string, Blob>()
 const zip = (data: Uint8Array<ArrayBuffer>) => new Blob([data], { type: 'application/zip' })
 
+function browserDownload(data: Blob, filename: string) {
+  const url = URL.createObjectURL(data)
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename })
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
 async function engine() {
   try {
     await loadKernel({ locateFile: () => wasmUrl })
@@ -192,6 +201,7 @@ export const api: Api = {
   async download(path, filename) {
     if (path === '/fit-test') await engine()
     const data = path === '/fit-test' ? zip(fitTest()) : files.get(path)
+    if (data && !('claude' in window)) return browserDownload(data, filename) // an ordinary website
     const downloads = await Promise.race([use('downloads'), later(10_000)])
     if (!data || !downloads) throw new ApiError("Files can't be downloaded here. Open this page while signed in to Claude.")
     try {

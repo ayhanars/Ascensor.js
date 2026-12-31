@@ -1,0 +1,68 @@
+// Uses the built page like a person would: design, edit, save, reload, download.
+// Run `npm run build:page` first. Needs the `playwright` package.
+import { createReadStream, existsSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { extname, join, normalize } from 'node:path'
+import { unzipSync } from 'fflate'
+
+const { chromium } = createRequire(import.meta.url)('playwright')
+const root = join(import.meta.dirname, 'dist-page')
+const base = '/Ascensor.js/studio/' // served from a subfolder, as on GitHub Pages
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.woff2': 'font/woff2' }
+const server = createServer((req, res) => {
+  const path = new URL(req.url, 'http://x').pathname
+  const file = path.startsWith(base) ? join(root, normalize(path.slice(base.length)) || 'index.html') : ''
+  const found = path === base ? join(root, 'index.html') : file
+  if (!found || !existsSync(found)) return res.writeHead(404).end()
+  res.writeHead(200, { 'content-type': types[extname(found)] ?? 'application/octet-stream' })
+  createReadStream(found).pipe(res)
+})
+await new Promise((r) => server.listen(0, '127.0.0.1', r))
+
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+const page = await browser.newPage({ viewport: { width: 1360, height: 800 } })
+page.setDefaultTimeout(20_000)
+const problems = []
+page.on('pageerror', (e) => problems.push(e.message))
+page.on('response', (r) => r.status() >= 400 && !r.url().endsWith('favicon.ico') && problems.push(`${r.status()} ${r.url()}`))
+const ready = () => page.getByRole('status').filter({ hasText: /^Ready to print/ }).first().waitFor()
+const check = (ok, what) => {
+  if (!ok) throw new Error(what)
+  console.log('ok', what)
+}
+try {
+  await page.goto(`http://127.0.0.1:${server.address().port}${base}`)
+  await page.getByLabel('Your printer').selectOption('bambu-lab-a1-mini')
+  await page.getByRole('button', { name: /^Up and over/ }).click()
+  await ready()
+  check((await page.locator('.pieces li').count()) === 5, 'starter track has five pieces')
+
+  await page.getByRole('button', { name: 'Splitter', exact: true }).click()
+  await page.getByRole('button', { name: /Whole track/ }).click()
+  check((await page.locator('.pieces li').count()) === 6, 'a piece can be added')
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.waitForFunction(() => document.querySelectorAll('.pieces li').length === 5)
+  check(true, 'and undone')
+
+  await page.getByLabel('Project name').fill('Smoke test')
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await page.getByText('Saved', { exact: true }).first().waitFor()
+  await page.reload()
+  await ready()
+  check((await page.getByLabel('Project name').inputValue()) === 'Smoke test', 'the project survives a reload')
+
+  await page.getByRole('button', { name: 'Download', exact: true }).click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save and download' }).click()])
+  const names = Object.keys(unzipSync(readFileSync(await file.path())))
+  check(file.suggestedFilename() === 'Smoke test.zip', 'the download is named after the project')
+  check(names.filter((n) => n.endsWith('.stl')).length >= 5 && names.some((n) => n.endsWith('.3mf')), 'it holds STL and 3MF files')
+  check(problems.length === 0, `no errors on the page ${problems}`)
+} catch (e) {
+  await page.screenshot({ path: 'smoke-failure.png' })
+  console.error(e, problems)
+  process.exitCode = 1
+} finally {
+  await browser.close()
+  server.close()
+}

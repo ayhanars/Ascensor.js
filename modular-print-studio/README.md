@@ -27,8 +27,8 @@ Tests: `python -m pytest -n auto` in `backend`, `npm test` in `web`.
 `npm run build:page` in `web` writes `dist-page/`: static files in which the geometry
 engine runs in the browser (Manifold's WebAssembly build). It is made to be published as
 a Claude artifact, which gives it private saved projects and downloads through the `db`,
-`user` and `downloads` capabilities. Elsewhere projects are kept in the browser and
-downloads are unavailable. Its assembly guide is a web page, not a PDF.
+`user` and `downloads` capabilities. On an ordinary website projects are kept in
+the browser and downloads work as usual. Its assembly guide is a web page, not a PDF.
 
 The two engines must agree. Both read the same templates, and `shared/parity.json` holds
 the Python engine's results, which the web tests compare against. After changing geometry,
@@ -36,6 +36,13 @@ change both `backend/studio` and `web/src/engine`, then run `python -m tests.par
 
 Data for the server edition is kept in SQLite (`backend/data/`). Set `DATABASE_URL` to use another database;
 PostgreSQL also needs a driver such as `psycopg` and has not been tried yet.
+
+### On GitHub
+
+`.github/workflows/test-modular-print-studio.yml` runs all tests on every push, and a
+full design-to-download run in a real browser (`npm run test:page`). Merging to `master`
+also puts the page at https://ayhanars.github.io/Ascensor.js/studio/, next to the SVG
+designer.
 
 ## Status against the PRD
 
