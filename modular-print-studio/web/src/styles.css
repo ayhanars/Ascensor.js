@@ -82,6 +82,7 @@ button.icon { background: none; padding: 0; width: 36px; }
 .issues .error { color: inherit; font-size: inherit; }
 .stage-tools { display: flex; gap: 6px; position: absolute; right: 12px; bottom: 12px; }
 .stage-tools button { background: var(--panel); border-color: var(--line); }
+.joint-note { position: absolute; left: 14px; bottom: 12px; max-width: min(420px, calc(100% - 250px)); margin: 0; padding: 7px 11px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); font-size: 14px; }
 .hint { position: absolute; left: 14px; bottom: 18px; color: var(--muted); font-size: 14px; pointer-events: none; max-width: calc(100% - 130px); }
 
 .right { grid-area: right; overflow-y: auto; background: var(--panel); border-left: 1px solid var(--line); padding: 16px; }
@@ -167,4 +168,5 @@ th, td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); }
   .tabs button { background: none; min-height: 44px; }
   .tabs button[aria-current='true'] { background: var(--sunk); font-weight: 600; }
   .hint { display: none; }
+  .joint-note { bottom: 64px; right: 12px; left: 12px; max-width: none; }
 }

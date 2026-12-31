@@ -11,7 +11,7 @@
   "group": "Straights",
   "description": "A plain straight piece.",
   "generator": "straight",
-  "connection_standard": "MCS-1",
+  "connection_standard": "MCS-2",
   "parameters": {
     "length": {
       "type": "number",

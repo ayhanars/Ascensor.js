@@ -51,6 +51,7 @@ export interface Port {
   rotation: number
   elevation: number
   type: string
+  width?: number | null // where the track changes width
 }
 
 export interface Pose {
@@ -73,7 +74,7 @@ export type FitPreset = 'tight' | 'standard' | 'loose' | 'custom'
 
 export interface Design {
   schema_version: 1
-  mcs_version: 'MCS-1'
+  mcs_version: 'MCS-1' | 'MCS-2'
   printer: {
     profile_id: string
     custom: { x: number; y: number; z: number } | null
@@ -99,6 +100,8 @@ export interface Summary {
   part_count: number
   size: number[]
   open_ends: number
+  /** Every connector key: x, y, z, rotation, and how it lies (0 flat, 1 in a back, 2 upright in a back). */
+  keys: [x: number, y: number, z: number, rotation: number, lies: number][]
   capacity: number
   estimate: { grams: number; minutes: number; note: string }
 }

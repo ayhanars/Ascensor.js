@@ -58,9 +58,20 @@ try {
   check(file.suggestedFilename() === 'Smoke test.zip', 'the download is named after the project')
   check(names.filter((n) => n.endsWith('.stl')).length >= 5 && names.some((n) => n.endsWith('.3mf')), 'it holds STL and 3MF files')
 
-  // A garage: size it, print it, expand it, and get only the new part.
+  // Joints: the first track is held by keys, and widths can differ.
   await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.getByRole('button', { name: 'Show joints' }).click()
+  await page.getByText(/^[1-9]\d* orange keys hold this together/).waitFor()
+  await page.getByRole('button', { name: 'Hide joints' }).click()
+  await page.getByRole('button', { name: 'Width Change' }).click()
+  await page.getByRole('button', { name: 'Straight Track' }).click()
+  await page.getByRole('button', { name: /Whole project/ }).click()
+  await ready()
+  check((await page.locator('.pieces li').count()) === 7, 'a wider track joins through a width change')
+
+  // A garage: size it, print it, expand it, and get only the new part.
   await page.getByRole('button', { name: 'Projects' }).click()
+  await page.getByRole('button', { name: 'Continue without saving' }).click()
   await page.getByRole('button', { name: 'New project' }).click()
   await page.getByRole('button', { name: /^Garage/ }).click()
   await page.getByLabel('How many cars?').fill('20')

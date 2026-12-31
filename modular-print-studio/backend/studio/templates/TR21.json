@@ -11,7 +11,7 @@
   "group": "Junctions",
   "description": "Two tracks cross at the same level.",
   "generator": "crossroad",
-  "connection_standard": "MCS-1",
+  "connection_standard": "MCS-2",
   "parameters": {
     "length": {
       "type": "number",

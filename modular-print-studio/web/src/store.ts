@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry } from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { create } from 'zustand'
 import { api, ApiError } from './api'
-import { findLinks, gridFor, MATES, towerFor, normalise, poseAgainst, snap, toWorld, walk, type Placed, type PortRef, type WorldPort } from './layout'
+import { findLinks, gridFor, MATES, towerFor, normalise, poseAgainst, snap, straightGap, toWorld, walk, type Placed, type PortRef, type WorldPort } from './layout'
 import { storage } from './storage'
 import type { Design, Params, Piece, Port, Pose, Printer, ProjectInfo, Summary, Template, Value } from './types'
 
@@ -17,7 +17,7 @@ const HISTORY_LIMIT = 100
 
 export const emptyDesign = (): Design => ({
   schema_version: 1,
-  mcs_version: 'MCS-1',
+  mcs_version: 'MCS-2',
   printer: { profile_id: 'creality-ender-3', custom: null, nozzle: 0.4, bed_clearance: 5 },
   vehicle: { width: 32, length: 75, height: 25, side_clearance: 4 },
   fit: { preset: 'standard', custom: null },
@@ -242,6 +242,31 @@ export const useStudio = create<State>((set, get) => {
     )
   }
 
+  /** How wide the track is at one end of a piece. */
+  const widthAt = (p: Piece, port: string) => shapeOf(p)?.ports.find((x) => x.id === port)?.width ?? (shapeOf(p)?.params.width as number)
+
+  /** Everything that must follow when the far side of a Width Change gets a new width. */
+  function downstream(id: string, width: number): Piece[] {
+    const { modules } = get().design
+    const { links } = findLinks(modules.map(placed))
+    const seen = new Set([id])
+    const queue = [{ piece: id, port: 'b' }]
+    const out: Piece[] = []
+    while (queue.length) {
+      const at = queue.shift()!
+      const link = links.find((l) => l.some((r) => r.piece === at.piece && r.port === at.port))
+      const to = link?.find((r) => r.piece !== at.piece)
+      if (!to || seen.has(to.piece)) continue
+      seen.add(to.piece)
+      const piece = modules.find((m) => m.id === to.piece)!
+      const changes = 'end_width' in shapeOf(piece)!.params
+      out.push({ ...piece, params: { ...piece.params, [changes && to.port === 'b' ? 'end_width' : 'width']: width } })
+      // The next Width Change takes over from there.
+      if (!changes) queue.push(...shapeOf(piece)!.ports.filter((p) => p.id !== to.port).map((p) => ({ piece: piece.id, port: p.id })))
+    }
+    return out
+  }
+
   /** This piece and everything joined to it. */
   function walkAll(id: string): string[] {
     const { links } = findLinks(get().design.modules.map(placed))
@@ -304,7 +329,9 @@ export const useStudio = create<State>((set, get) => {
   async function show(saved: Design, extra: Partial<State>) {
     // Projects from before garages existed don't have these two fields.
     const modules = saved.modules.map((m) => ({ ...m, pose: { ...m.pose, z: m.pose.z ?? 0 }, printed: m.printed ?? false }))
-    const design = { ...saved, modules }
+    // Move older tracks to the current joint, unless some were printed with the old one.
+    const old = saved.mcs_version === 'MCS-1' && modules.some((m) => m.printed && !isBuilding(template(m)))
+    const design: Design = { ...saved, mcs_version: old ? 'MCS-1' : 'MCS-2', modules }
     const kind = get().templates.find((t) => t.model_id === modules[0]?.template_id)?.category
     if (kind) extra = { builder: kind, ...extra }
     if (extra.savedDesign === saved) extra = { ...extra, savedDesign: design }
@@ -391,6 +418,22 @@ export const useStudio = create<State>((set, get) => {
             const host = design.modules.find((m) => m.id === end.piece)!
             for (const [k, s] of Object.entries(t.parameters)) if (s.type === 'number' && s.linked) draft.params[k] = host.params[k]
           }
+          if (end && t.category === 'track') {
+            // Take the width of the end it joins; a Width Change must lead to another one.
+            const width = widthAt(design.modules.find((m) => m.id === end.piece)!, end.port)
+            draft.params.width = width
+            const far = t.parameters.end_width
+            if (far?.type === 'number' && !given.end_width) draft.params.end_width = width >= 80 ? 60 : 80
+            // An adjustable piece reaches for the end across the gap.
+            if (templateId === 'TR23') {
+              const { min, max } = t.parameters.length as { min: number; max: number }
+              const gap = straightGap(end, findLinks(design.modules.map(placed)).open.filter((o) => o.piece !== end.piece || o.port !== end.port), min, max)
+              if (gap) {
+                draft.params.length = gap
+                get().notify(`Set to ${gap} mm to close the gap.`)
+              }
+            }
+          }
           let piece = { ...draft, params: (await buildShape(draft)).params }
           if (!end && design.modules.length) piece.pose = { ...piece.pose, x: Math.ceil((rightEdge(design.modules) + 40) / 10) * 10 }
           if (end) {
@@ -431,13 +474,21 @@ export const useStudio = create<State>((set, get) => {
       edit(async () => {
         const p = get().design.modules.find((m) => m.id === id)
         if (!p) return { pieces: get().design.modules }
-        return { pieces: await reseat(joined(p, { [name]: value }), id) }
+        const follow = name === 'end_width' ? downstream(id, Number(value)) : []
+        return { pieces: await reseat([...joined(p, { [name]: value }), ...follow], id) }
       }, `${id}.${name}`),
 
     setShared: (name, value) =>
       edit(async () => {
         const all = get().design.modules.filter((p) => name in p.params && !isBuilding(template(p)))
-        return { pieces: await reseat(all.map((p) => ({ ...p, params: { ...p.params, [name]: value } })), all[0]?.id ?? '') }
+        // Beyond a Width Change the track has a width of its own.
+        const before = all[0]?.params[name]
+        const names = name === 'width' ? ['width', 'end_width'] : [name]
+        const changed = all.flatMap((p) => {
+          const hit = names.filter((k) => p.params[k] !== undefined && (name !== 'width' || p.params[k] === before))
+          return hit.length ? [{ ...p, params: { ...p.params, ...Object.fromEntries(hit.map((k) => [k, value])) } }] : []
+        })
+        return { pieces: await reseat(changed, all[0]?.id ?? '') }
       }, `shared.${name}`),
 
     setMany: (id, params) =>

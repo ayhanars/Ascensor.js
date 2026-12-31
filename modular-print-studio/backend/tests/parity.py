@@ -63,6 +63,8 @@ def _designs():
     yield chain([("TR01", {}), ("TR13", {}), ("TR04", {"width": 70, "radius": 60}), ("TR19", {}), ("TR17", {})], printer=mini)
     yield chain([("TR07", {}), ("TR06", {}), ("TR12", {"height": 60}), ("TR05", {"radius": 45, "angle": 180}), ("TR14", {})],
                 vehicle={"width": 45, "length": 110, "height": 40, "side_clearance": 4}, printer={"profile_id": "prusa-mk4", "nozzle": 0.8})  # fmt: skip
+    yield chain([("TR01", {}), ("TR22", {}), ("TR05", {"width": 80}), ("TR23", {"width": 80}), ("TR01", {"width": 100})], printer=mini)
+    yield chain([("TR02", {"width": 80}), ("TR05", {"width": 80}), ("TR01", {})], mcs_version="MCS-1")
     crossing = chain([("TR01", {})])
     crossing["modules"] += [{**crossing["modules"][0], "id": "b", "pose": {"x": 60, "y": -50, "rotation": 80}},
                             {**crossing["modules"][0], "id": "c", "pose": {"x": 156, "y": 2, "rotation": 5}}]  # fmt: skip

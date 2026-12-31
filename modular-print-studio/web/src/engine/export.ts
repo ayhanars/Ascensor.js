@@ -6,7 +6,7 @@ import { ApiError } from '../errors'
 import type { Design } from '../types'
 import { categoryOf, compile, type Compiled, type Part } from './design'
 import { cube, cylinder, scoped, union, type Solid } from './kernel'
-import { FIT_PRESETS, key, MCS, pockets } from './mcs'
+import { FIT_PRESETS, key, MCS, pocket } from './mcs'
 
 interface Mesh {
   verts: Float32Array
@@ -114,6 +114,7 @@ const TRACK_STEPS = [
   'Press one key into each of the two I-shaped pockets that cross the joint.',
   'Turn the joined pieces back over. Continue with the next piece.',
 ]
+const ADJUSTABLE_STEP = 'Adjustable straights: slide the two halves together first, then set the length to fit.'
 const GRID_STEPS = [
   'Lay the parts face down, next to each other as in the front view, mirrored left to right.',
   'Press one key into every I-shaped pocket that crosses from one part to the next.',
@@ -126,7 +127,7 @@ const TOWER_STEPS = [
   'Continue level by level. The roof goes on last.',
 ]
 
-function guide(name: string, r: Compiled, kinds: Set<string | undefined>): string {
+function guide(name: string, r: Compiled, kinds: Set<string | undefined>, slides: boolean): string {
   const rows = r.parts
     .map((p, i) => {
       const isKey = p.name === 'connector_key'
@@ -181,7 +182,7 @@ function guide(name: string, r: Compiled, kinds: Set<string | undefined>): strin
 <style>body{font:16px/1.5 system-ui,sans-serif;color:#1c2430;background:#fff;max-width:800px;margin:32px auto;padding:0 16px}td,th{text-align:left;padding:6px 16px 6px 0}td b{display:inline-block;min-width:26px;text-align:center;border:1px solid #c9d0d9;border-radius:5px}svg{width:100%;max-height:90vh}path{stroke:#1c2430;vector-effect:non-scaling-stroke}circle{fill:#ff6b2c}text{text-anchor:middle;dominant-baseline:middle;font-weight:700}section{break-inside:avoid}</style>
 <h1>${esc(name)}</h1><section><h2>Parts to print</h2><p>Print every part flat, exactly as it loads.</p><table><tr><th>No.<th>Part<th>Copies<th>Size (mm)</tr>${rows}</table></section>
 ${kinds.has('tower') ? `<section><h2>How towers stack</h2><p>Levels lift off again, so you can add more later.</p>${howTo('Towers', TOWER_STEPS)}</section>` : ''}
-${r.joints.length || kinds.has('garage') ? `<section><h2>How the pieces join</h2><p>The same connector key is used everywhere.</p>${r.joints.length ? howTo('Track', TRACK_STEPS) : ''}${kinds.has('garage') ? howTo('Garages', GRID_STEPS) : ''}<svg viewBox="-1 -1 122 68" style="max-width:420px"><rect width="60" height="66" fill="#ffd9a8" stroke="#1c2430" stroke-width=".4"/><rect x="60" width="60" height="66" fill="#b9e3ff" stroke="#1c2430" stroke-width=".4"/>${I(18, '#fff')}${I(48, '#ff6b2c')}<text x="92" y="18" style="font-size:4px;font-weight:400">Empty pocket</text><text x="92" y="48" style="font-size:4px;font-weight:400">Key pressed in</text></svg><p>Seen from below, or from behind for a garage.</p></section>` : ''}
+${r.joints.length || kinds.has('garage') ? `<section><h2>How the pieces join</h2><p>The same connector key is used everywhere.</p>${r.joints.length ? howTo('Track', slides ? [ADJUSTABLE_STEP, ...TRACK_STEPS] : TRACK_STEPS) : ''}${kinds.has('garage') ? howTo('Garages', GRID_STEPS) : ''}<svg viewBox="-1 -1 122 68" style="max-width:420px"><rect width="60" height="66" fill="#ffd9a8" stroke="#1c2430" stroke-width=".4"/><rect x="60" width="60" height="66" fill="#b9e3ff" stroke="#1c2430" stroke-width=".4"/>${I(18, '#fff')}${I(48, '#ff6b2c')}<text x="92" y="18" style="font-size:4px;font-weight:400">Empty pocket</text><text x="92" y="48" style="font-size:4px;font-weight:400">Key pressed in</text></svg><p>Seen from below, or from behind for a garage.</p></section>` : ''}
 ${walls.map((w) => `<section><h2>View from the front</h2><p>Numbers match the parts list. An orange dot marks a key at the back.</p>${w}</section>`).join('')}
 ${plan ? `<section><h2>Layout from above</h2><p>Numbers match the parts list. An orange dot marks a joint: two keys underneath.</p>${plan}</section>` : ''}</html>`
 }
@@ -202,7 +203,7 @@ export function packageDesign(name: string, design: Design): Uint8Array<ArrayBuf
       files[`${root}/STL/${part.name}${part.count > 1 ? `_x${part.count}` : ''}.stl`] = data
     }
     files[`${root}/3MF/project.3mf`] = threemf(name, meshes)
-    files[`${root}/Documentation/assembly-guide.html`] = strToU8(guide(name, r, new Set(design.modules.map((m) => categoryOf(m)))))
+    files[`${root}/Documentation/assembly-guide.html`] = strToU8(guide(name, r, new Set(design.modules.map((m) => categoryOf(m))), design.modules.some((m) => m.template_id === 'TR23')))
     files[`${root}/project-config.json`] = strToU8(JSON.stringify({ name, design }, null, 2))
     return zipSync(files)
   })
@@ -214,10 +215,8 @@ export function fitTest(): Uint8Array<ArrayBuffer> {
     const pitch = 20
     const cutters = gaps.flatMap((c, i) => {
       const centre = pitch * (i + 0.5)
-      const window = cube(pitch, 40, 20).translate([pitch * i, -10, -10])
-      const pocket = pockets(0, 0, 90, 400, c).translate([centre + 100, 16, 0]).intersect(window)
       const dots = Array.from({ length: i + 1 }, (_, d) => cylinder(2, 0.8, 16).translate([centre + (d - i / 2) * 2.8, 3, MCS.baseThickness - 0.6]))
-      return [pocket, ...dots]
+      return [pocket(centre, 16, 90, c), ...dots]
     })
     const parts = [
       makeCoupon('fit_test_bar', 'Fit test bar', cube(pitch * gaps.length, 16, MCS.baseThickness).subtract(union(cutters))),

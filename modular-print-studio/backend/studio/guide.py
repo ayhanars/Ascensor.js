@@ -73,6 +73,7 @@ TRACK_STEPS = [
     "Press one key into each of the two I-shaped pockets that cross the joint.",
     "Turn the joined pieces back over. Continue with the next piece.",
 ]
+ADJUSTABLE_STEP = "Adjustable straights: slide the two halves together first, then set the length to fit."
 GRID_STEPS = [
     "Lay the parts face down, next to each other as in the front view, mirrored left to right.",
     "Press one key into every I-shaped pocket that crosses from one part to the next.",
@@ -214,7 +215,8 @@ def assembly_guide(name: str, design: Design, result: Result) -> bytes:
     c.setTitle(f"{name} - assembly guide")
     _parts_page(c, name, result)
     if result.joints:
-        _joint_page(c, "How track pieces join", TRACK_STEPS)
+        slides = any(m.template_id == "TR23" for m in design.modules)
+        _joint_page(c, "How track pieces join", [ADJUSTABLE_STEP, *TRACK_STEPS] if slides else TRACK_STEPS)
     kinds = {templates.get(m.template_id, m.template_version)["category"] for m in design.modules}
     if "tower" in kinds:
         _stack_page(c)

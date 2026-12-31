@@ -169,7 +169,7 @@ function PieceSettings({ id }: { id: string }) {
       <h2 className="title">{template.name}</h2>
       <p className="muted">{template.description}</p>
       <div className="actions">
-        {!building && <button onClick={() => void turnAround(id)} title="Attach by the next end. Turns a left curve into a right one, or a climb into a descent.">
+        {!building && !('end_width' in template.parameters) && <button onClick={() => void turnAround(id)} title="Attach by the next end. Turns a left curve into a right one, or a climb into a descent.">
           Turn around
         </button>}
         <button onClick={() => rotate(id, building ? 90 : 15)} title={`Rotate ${building ? 90 : 15} degrees. Also disconnects the piece.`}>

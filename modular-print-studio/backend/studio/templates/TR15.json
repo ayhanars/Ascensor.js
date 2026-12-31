@@ -11,7 +11,7 @@
   "group": "Structures",
   "description": "Raised track with room for another track below.",
   "generator": "bridge",
-  "connection_standard": "MCS-1",
+  "connection_standard": "MCS-2",
   "parameters": {
     "length": {
       "type": "number",

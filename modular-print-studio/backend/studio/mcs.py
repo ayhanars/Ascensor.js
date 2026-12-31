@@ -1,8 +1,10 @@
-"""Modular Connection Standard (MCS), version 1.
+"""Modular Connection Standard (MCS).
 
 Every joint is made of two end faces that butt together and two loose keys.
-Each face has two identical pockets in its underside, one per key, placed at
-+/- a quarter of the track width. Because both faces are mirror-symmetric, any
+Each face has two identical pockets in its underside, one per key, placed
+10 mm either side of the centre line whatever the track width, so every end fits
+every other. (In MCS-1 they sat at a quarter of the width, so only tracks of one
+width joined.) Because both faces are mirror-symmetric, any
 end mates with any other end: a left curve is a right curve turned around.
 
 Pockets always sit on the ground plane (z = 0), even for raised track, because
@@ -36,11 +38,13 @@ class Standard:
     head_half_width: float
     neck_half_length: float
     key_half_length: float
+    key_offset: float | None = None  # from the centre line; None: a quarter of the width
 
 
 MCS_1 = Standard("MCS-1", 4.0, 2.2, 1.9, 4.0, 7.5, 5.0, 10.0)
-STANDARDS = {MCS_1.version: MCS_1}
-CURRENT = MCS_1
+MCS_2 = Standard("MCS-2", 4.0, 2.2, 1.9, 4.0, 7.5, 5.0, 10.0, 10.0)
+STANDARDS = {s.version: s for s in (MCS_1, MCS_2)}
+CURRENT = MCS_2
 
 # Gap per side in mm. Starting points only: not yet confirmed by test prints.
 FIT_PRESETS = {"tight": 0.10, "standard": 0.18, "loose": 0.28}
@@ -73,8 +77,9 @@ def key(std: Standard = CURRENT) -> m3.Manifold:
     return m3.Manifold.extrude(_outline(std, 0.0), std.key_height)
 
 
-def key_offsets(width: float) -> tuple[float, float]:
-    return (-width / 4, width / 4)
+def key_offsets(width: float, std: Standard = CURRENT) -> tuple[float, float]:
+    offset = std.key_offset or width / 4
+    return -offset, offset
 
 
 def pocket(x: float, y: float, heading_deg: float, clearance: float, std: Standard = CURRENT) -> m3.Manifold:
@@ -89,6 +94,6 @@ def pockets(
     """Cutter for the two pockets of an end face at (x, y)."""
     cutter = pocket(0, 0, 0, clearance, std)
     pair = m3.Manifold.batch_boolean(
-        [cutter.translate((0, o, 0)) for o in key_offsets(width)], m3.OpType.Add
+        [cutter.translate((0, o, 0)) for o in key_offsets(width, std)], m3.OpType.Add
     )
     return pair.rotate((0, 0, heading_deg)).translate((x, y, 0))

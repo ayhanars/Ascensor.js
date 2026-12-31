@@ -21,8 +21,10 @@ export interface EnginePort {
   rotation: number
   elevation: number
   type: string
+  width?: number | null // of the track here, if it changes along the module
 }
 export interface Info {
+  narrowest?: number
   radius?: number
   crest_radius?: number
   dip_radius?: number
@@ -38,6 +40,7 @@ export interface Module {
   path?: Path
   info: Info
   grid?: Structure
+  halves?: () => Solid[] // parts that slide, so always print apart
 }
 
 /** Same form as Python's "%g" for the sizes used in messages. */
@@ -97,6 +100,46 @@ const smoothstep = (t: number) => {
 }
 
 const straight = (p: P) => twoEnded(new Path([[p.length, 0]], level(deck(p))), p)
+
+function widthChange(p: P): Module {
+  const { length } = p
+  const a = p.width / 2
+  const b = p.end_width / 2
+  const shortest = Math.ceil(3 * Math.abs(b - a))
+  if (length < shortest) throw new ApiError(`This change of width must be at least ${shortest} mm long.`, 'length')
+  const wide = (make: (q: P) => Section): Section => (f) => make({ ...p, width: 2 * (a + (b - a) * smoothstep(f.x / length)) })(f)
+  const path = new Path([[length, 0]], level(deck(p)), undefined, false)
+  const ports = [{ ...portAt(path, 0, 'a', 'in'), width: 2 * a }, { ...portAt(path, length, 'b', 'out'), width: 2 * b }]
+  return { params: p, ports, length, body: trackBody(path, p, wide(outerSection), wide(channelSection)), split: 'anywhere', path, info: { narrowest: 2 * Math.min(a, b) } }
+}
+
+const TRAVEL = 15
+const FINGER = 40
+const FINGER_WIDTH = 2.8
+const SLIDE_GAP = 0.2
+/** Two halves with interlocking floors; see generators.py. */
+function adjustable(p: P): Module {
+  const { length } = p
+  const half = p.width / 2 + p.wall_thickness
+  const root = (length - FINGER - TRAVEL) / 2
+  const edge = Math.max(FINGER_WIDTH, p.wall_thickness + SLIDE_GAP)
+  let inner = Math.ceil((2 * (half - edge)) / FINGER_WIDTH - 1e-9)
+  inner += 1 - (inner % 2)
+  const lane = (2 * (half - edge)) / inner
+  const sides = [-half - 1, ...Array.from({ length: inner + 1 }, (_, i) => -half + edge + i * lane), half + 1]
+  const path = new Path([[length, 0]], level(deck(p)))
+  const slab = (a: number, b: number, y0: number, y1: number) => cube(b - a, y1 - y0, 100).translate([a, y0, -1])
+  const part = (plain: Solid, x0: number, x1: number, first: number, tip: number) => {
+    const keep = [slab(x0, x1, -half - 1, half + 1)]
+    for (let i = first; i < inner + 2; i += 2) keep.push(slab(Math.min(x0, tip), Math.max(x1, tip), sides[i] + SLIDE_GAP, sides[i + 1] - SLIDE_GAP))
+    return plain.intersect(union(keep))
+  }
+  const halves = () => {
+    const plain = trackBody(path, p)(0, length)
+    return [part(plain, 0, root, 0, root + FINGER), part(plain, length - root, length, 1, length - root - FINGER)]
+  }
+  return twoEnded(path, p, { body: () => union(halves()), split: 'nowhere', halves })
+}
 
 function curve(p: P): Module {
   checkCurve(p, p.angle)
@@ -269,6 +312,8 @@ function crossroad(p: P): Module {
 
 export const GENERATORS: Record<string, (p: P) => Module> = {
   straight,
+  width_change: widthChange,
+  adjustable,
   curve,
   s_curve: sCurve,
   chicane,

@@ -1,0 +1,65 @@
+{
+  "model_id": "TR23",
+  "name": "Adjustable Straight",
+  "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M4 20h12M24 20h12M16 15h9M16 25h9",
+    "filled": false
+  },
+  "version": "1.0",
+  "group": "Straights",
+  "description": "Slides up to 15 mm longer or shorter, to close a small gap.",
+  "generator": "adjustable",
+  "connection_standard": "MCS-2",
+  "parameters": {
+    "length": {
+      "type": "number",
+      "label": "Length",
+      "default": 120,
+      "min": 90,
+      "max": 300,
+      "step": 1,
+      "unit": "mm"
+    },
+    "width": {
+      "type": "number",
+      "label": "Track width",
+      "default": 60,
+      "min": 40,
+      "max": 120,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_height": {
+      "type": "number",
+      "label": "Side wall height",
+      "default": 8,
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_thickness": {
+      "type": "number",
+      "label": "Side wall thickness",
+      "default": 2.4,
+      "min": 1.2,
+      "max": 5,
+      "step": 0.2,
+      "unit": "mm",
+      "shared": true,
+      "advanced": true
+    }
+  },
+  "connections": {
+    "a": "standard_track",
+    "b": "standard_track"
+  },
+  "export_formats": [
+    "stl",
+    "3mf"
+  ]
+}

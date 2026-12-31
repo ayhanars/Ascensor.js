@@ -49,7 +49,7 @@ def test_every_accepted_setting_gives_one_sound_solid(t):
         built_any += 1
         assert solid.status() == m3.Error.NoError, params
         assert solid.volume() > 0, params
-        assert len(solid.decompose()) == 1, params
+        assert len(solid.decompose()) == (2 if module.halves else 1), params
         assert solid.bounding_box()[2] == pytest.approx(0, abs=1e-6), params
     assert built_any
 
@@ -75,7 +75,7 @@ def test_split_loses_and_adds_no_material(t):
     pieces = split(t["model_id"], "1.0", (), (128, 128, 250), 0.18)
     if pieces is None:
         pytest.skip("not splittable to this bed")
-    n_faces = len(module.ports) + 2 * (len(pieces) - 1)
+    n_faces = len(module.ports) + (0 if module.halves else 2 * (len(pieces) - 1))
     pocket_half = (mcs.pockets(0, 0, 0, 60, 0.18) ^ m3.Manifold.cube((50, 200, 50)).translate((0, -100, 0))).volume()
     total = sum(p.solid.volume() for p in pieces)
     assert total == pytest.approx(whole.volume() - n_faces * pocket_half, rel=2e-3)
@@ -90,7 +90,7 @@ def test_connection_faces_match_the_standard(t):
         local = solid.translate((-port.x, -port.y, 0)).rotate((0, 0, -port.rotation))
         probe = m3.Manifold.cube((0.02, 200, 200)).translate((-0.021, -100, -1))
         b = (local ^ probe).bounding_box()
-        half = module.params["width"] / 2 + module.params["wall_thickness"]
+        half = (port.width or module.params["width"]) / 2 + module.params["wall_thickness"]
         assert b[1] == pytest.approx(-half, abs=0.02) and b[4] == pytest.approx(half, abs=0.02)
         # Driving surface height, measured on the centre line.
         centre = local ^ m3.Manifold.cube((0.02, 0.5, 200)).translate((-0.021, 0.1, -1))
@@ -160,9 +160,77 @@ def test_reversed_piece_connects():
     assert r.ok and len(r.connections) == 1
 
 
-def test_height_and_width_mismatch_block_export():
+def test_height_mismatch_blocks_export():
     assert codes(track(("TR01", {}, 0, 0, 0), ("TR01", {"elevation": 20}, 150, 0, 0))) == {"incompatible_connection"}
-    assert codes(track(("TR01", {}, 0, 0, 0), ("TR01", {"width": 70}, 150, 0, 0))) == {"incompatible_connection"}
+
+
+def test_printed_projects_keep_the_connector_they_were_made_with():
+    pair = (("TR01", {}, 0, 0, 0), ("TR01", {"width": 80}, 150, 0, 0))
+    assert codes(track(*pair, mcs_version="MCS-1")) == {"incompatible_connection"}
+    old = compile_design(track(pair[0], ("TR01", {}, 150, 0, 0), mcs_version="MCS-1"))
+    assert sorted(k[1] for k in old.keys) == [-15, 15]
+
+
+@pytest.mark.parametrize("widths", [(40, 120), (60, 80), (120, 60)])
+def test_any_width_takes_the_same_keys(widths):
+    r = compile_design(track(("TR01", {"width": widths[0]}, 0, 0, 0), ("TR05", {"width": widths[1], "radius": 100}, 150, 0, 0)))
+    assert r.ok and [i.code for i in r.issues if i.code == "width_step"]
+    assert_keys_fit(r)
+
+
+def assert_keys_fit(r):
+    """Every key goes in without touching, and fills pockets that are really there."""
+    solid = m3.Manifold.batch_boolean([p.solid for p in r.placed], m3.OpType.Add)
+    assert r.keys and sum(p.count for p in r.parts if p.name == "connector_key") == len(r.keys)
+    for x, y, z, turn, lies in r.keys:
+        key = mcs.key()
+        if lies:
+            # Its outer face sinks just below the back.
+            key = key.rotate((0, 0, 0 if lies == 1 else 90)).rotate((90, 0, 0)).translate((0, -0.05, 0))
+        else:
+            key = key.translate((0, 0, 0.05))
+        placed = key.rotate((0, 0, turn)).translate((x, y, z))
+        assert (solid ^ placed).volume() < 1e-3, (x, y, z, turn, lies)
+        away = placed.translate((0, 0, 3)) if not lies else placed.rotate((0, 0, 0)).translate((3 * math.sin(math.radians(turn)), -3 * math.cos(math.radians(turn)), 0))
+        assert (solid ^ away).volume() > 50
+
+
+def test_every_key_shown_sits_in_a_real_pocket():
+    small = PrinterChoice(profile_id="custom", custom={"x": 130, "y": 130, "z": 200})
+    r = compile_design(track(("TR02", {}, 0, 0, 30), ("TR22", {"length": 200}, 400, 0, 0), ("TR05", {"radius": 150, "angle": 90}, 700, -500, 200), printer=small))
+    assert r.ok and len(r.keys) >= 6
+    assert_keys_fit(r)
+    d = {"modules": [{"id": "a", "template_id": "SG04", "pose": {"rotation": 90, "x": 50}}], "printer": small.model_dump()}
+    r = compile_design(Design.model_validate(d))
+    assert r.ok and {k[4] for k in r.keys} == {1, 2}
+    assert_keys_fit(r)
+
+
+def test_width_change_makes_a_smooth_run():
+    r = compile_design(track(("TR01", {}, 0, 0, 0), ("TR22", {}, 150, 0, 0), ("TR01", {"width": 80}, 250, 0, 0)))
+    assert r.ok and not r.issues
+    with pytest.raises(ParameterError):
+        build("TR22", "1.0", {"width": 40, "end_width": 120, "length": 100})
+
+
+@pytest.mark.parametrize("wall", [1.2, 2.4, 5])
+@pytest.mark.parametrize("width", [40, 60, 120])
+def test_adjustable_straight_slides_and_carries_wheels(width, wall):
+    a, b = (p.solid for p in split("TR23", "1.0", (("wall_thickness", wall), ("width", width)), (210, 210, 250), 0.18))
+    assert len(a.decompose()) == len(b.decompose()) == 1
+    for by in (-15, -7, 0, 15):
+        moved = b.translate((by, 0, 0))
+        assert (a ^ moved).volume() < 1e-3
+        # Both halves still guide each other sideways.
+        assert (a ^ moved.translate((0, 1, 0))).volume() > 5
+        # A 4 mm wide wheel always finds floor under it, wherever it rolls.
+        both = a + moved
+        for x in range(5, 120 + by - 5, 3):
+            for y in range(int(-width / 2) + 3, int(width / 2) - 3, 2):
+                floor = both ^ m3.Manifold.cube((1, 4, 1)).translate((x, y - 2, 3))
+                assert floor.volume() > 0.6, (by, x, y)
+    assert (a ^ b.translate((-15.2, 0, 0))).volume() > 1
+
 
 
 def test_overlap_is_found_but_a_bridge_may_cross():

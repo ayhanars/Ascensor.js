@@ -1,7 +1,7 @@
 import { Edges, Grid, OrbitControls } from '@react-three/drei'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
-import { Box3, PerspectiveCamera, Plane, Vector3, type BufferGeometry } from 'three'
+import { Box3, ExtrudeGeometry, PerspectiveCamera, Plane, Shape, Vector2, Vector3, type BufferGeometry } from 'three'
 import type { OrbitControls as Controls } from 'three-stdlib'
 import { BlueprintCar, carSpots, type Spot } from './Car'
 import { findLinks, toWorld } from './layout'
@@ -27,7 +27,7 @@ function groundPoint(e: { ray: ThreeEvent<PointerEvent>['ray'] }) {
   return hit && { x: hit.x, y: -hit.z }
 }
 
-function TrackPiece({ piece, geometry, color, trouble }: { piece: Piece; geometry: BufferGeometry; color: string; trouble: boolean }) {
+function TrackPiece({ piece, geometry, color, trouble, ghost }: { piece: Piece; geometry: BufferGeometry; color: string; trouble: boolean; ghost: boolean }) {
   const selected = useStudio((s) => s.selected === piece.id)
   const pose = useStudio((s) => (s.drag?.id === piece.id ? s.drag.pose : piece.pose))
   const { select, dragTo, drop } = useStudio.getState()
@@ -66,8 +66,8 @@ function TrackPiece({ piece, geometry, color, trouble }: { piece: Piece; geometr
       geometry={geometry}
       position={[pose.x, pose.y, pose.z]}
       rotation={[0, 0, pose.rotation * RAD]}
-      castShadow
-      receiveShadow
+      castShadow={!ghost}
+      receiveShadow={!ghost}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -79,8 +79,8 @@ function TrackPiece({ piece, geometry, color, trouble }: { piece: Piece; geometr
       onPointerOver={() => (document.body.style.cursor = 'grab')}
       onPointerOut={() => (document.body.style.cursor = '')}
     >
-      <meshStandardMaterial transparent={piece.printed} opacity={piece.printed ? 0.45 : 1} color={trouble ? '#e5383b' : piece.printed ? '#8d99a8' : color} roughness={0.62} emissive={selected ? color : '#000'} emissiveIntensity={selected ? 0.28 : 0} />
-      {selected && <Edges threshold={35} color="#ffffff" />}
+      <meshStandardMaterial key={String(ghost)} transparent={ghost || piece.printed} opacity={ghost ? 0.3 : piece.printed ? 0.45 : 1} depthWrite={!ghost} color={trouble ? '#e5383b' : piece.printed ? '#8d99a8' : color} roughness={0.62} emissive={selected ? color : '#000'} emissiveIntensity={selected ? 0.28 : 0} />
+      {(selected || ghost) && <Edges key={String(ghost)} threshold={35} color={ghost ? color : '#ffffff'} />}
     </mesh>
   )
 }
@@ -116,6 +116,31 @@ function OpenEnds() {
       </mesh>
     )
   })
+}
+
+// The I-shaped connector key, as in engine/mcs.ts.
+const KEY = new ExtrudeGeometry(
+  new Shape(([[-10, -7.5], [-5, -7.5], [-5, -4], [5, -4], [5, -7.5], [10, -7.5], [10, 7.5], [5, 7.5], [5, 4], [-5, 4], [-5, 7.5], [-10, 7.5]] as const).map(([x, y]) => new Vector2(x, y))),
+  { depth: 1.9, bevelEnabled: false },
+)
+
+/** Every connector key where it goes, seen through the pieces. */
+function Keys() {
+  const keys = useStudio((s) => s.summary?.keys)
+  const dragging = useStudio((s) => s.drag !== null)
+  if (dragging) return null
+  return keys?.map(([x, y, z, turn, lies], i) => (
+    <group key={i} position={[x, y, z]} rotation={[0, 0, turn * RAD]}>
+      <group rotation={lies ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
+        <mesh geometry={KEY} rotation={[0, 0, lies === 2 ? Math.PI / 2 : 0]} renderOrder={5} raycast={() => null}>
+          <meshBasicMaterial color="#ff6b2c" depthTest={false} transparent />
+          <Edges threshold={20} color="#8f2f05" renderOrder={6} raycast={() => null}>
+            <lineBasicMaterial color="#8f2f05" depthTest={false} transparent />
+          </Edges>
+        </mesh>
+      </group>
+    </group>
+  ))
 }
 
 /** Red markers where two ends touch but don't match. */
@@ -218,7 +243,7 @@ function FitView({ car }: { car: boolean }) {
   return null
 }
 
-export function Scene({ dark, car }: { dark: boolean; car: boolean }) {
+export function Scene({ dark, car, joints }: { dark: boolean; car: boolean; joints: boolean }) {
   const modules = useStudio((s) => s.design.modules)
   const templates = useStudio((s) => s.templates)
   const summary = useStudio((s) => s.summary)
@@ -267,15 +292,15 @@ export function Scene({ dark, car }: { dark: boolean; car: boolean }) {
           const shape = shapeOf(m)
           return (
             shape && (
-              <TrackPiece key={m.id} piece={m} geometry={shape.geometry} color={GROUP_COLORS[group.get(m.template_id) ?? ''] ?? '#9aa5b1'} trouble={trouble.has(m.id)} />
+              <TrackPiece key={m.id} piece={m} geometry={shape.geometry} color={GROUP_COLORS[group.get(m.template_id) ?? ''] ?? '#9aa5b1'} trouble={trouble.has(m.id)} ghost={joints} />
             )
           )
         })}
-        <OpenEnds />
+        {joints ? <Keys /> : <OpenEnds />}
         <BadJoints />
-        {car && <ScaleCar dark={dark} />}
+        {car && !joints && <ScaleCar dark={dark} />}
       </group>
-      <OrbitControls makeDefault maxPolarAngle={Math.PI / 2 - 0.03} minDistance={80} maxDistance={8000} />
+      <OrbitControls makeDefault maxPolarAngle={joints ? Math.PI - 0.05 : Math.PI / 2 - 0.03} minDistance={80} maxDistance={8000} />
       <FitView car={car} />
     </Canvas>
   )

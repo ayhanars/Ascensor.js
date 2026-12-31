@@ -98,6 +98,17 @@ function Notice() {
   )
 }
 
+/** Says what the joint view shows. */
+function JointNote() {
+  const builder = useStudio((s) => s.builder)
+  const n = useStudio((s) => s.summary?.keys.length ?? 0)
+  const ready = useStudio((s) => s.summary !== null && !s.checking)
+  if (!ready) return null
+  const where = builder === 'garage' ? 'behind' : 'below'
+  const text = n ? `${n} orange keys hold this together. You press them in from ${where}.` : builder === 'tower' ? 'Levels sit on pegs at the top of each post, so no keys are needed.' : 'No keys yet. Join two pieces to see where they go.'
+  return <p className="joint-note" role="note">{text}</p>
+}
+
 export function App() {
   const ready = useStudio((s) => s.ready)
   const loadError = useStudio((s) => s.loadError)
@@ -113,6 +124,7 @@ export function App() {
   })
   const [dialog, setDialog] = useState<Open>(null)
   const [tab, setTab] = useState<'view' | 'library' | 'settings'>('view')
+  const [joints, setJoints] = useState(false)
   const [car, setCar] = useState(storage.get('mps.car') !== 'off')
   const [saving, setSaving] = useState(false)
   const [leaving, setLeaving] = useState<Open>(null)
@@ -188,13 +200,15 @@ export function App() {
 
       <aside className="left"><Library onAdded={() => setTab('view')} /></aside>
       <main className="stage">
-        <Scene dark={dark} car={car} />
+        <Scene dark={dark} car={car} joints={joints && !empty} />
         <Status />
         <div className="stage-tools">
-          {!empty && <button aria-pressed={car} onClick={() => { storage.set('mps.car', car ? 'off' : 'on'); setCar(!car) }}>{car ? 'Hide car' : 'Show car'}</button>}
+          {!empty && <button aria-pressed={joints} onClick={() => setJoints(!joints)}>{joints ? 'Hide joints' : 'Show joints'}</button>}
+          {!empty && !joints && <button aria-pressed={car} onClick={() => { storage.set('mps.car', car ? 'off' : 'on'); setCar(!car) }}>{car ? 'Hide car' : 'Show car'}</button>}
           <button onClick={() => useStudio.setState((s) => ({ fitView: s.fitView + 1 }))}>Fit view</button>
         </div>
-        {!empty && <p className="hint">New pieces attach at the white dot you click. Drag a piece to move it.</p>}
+        {joints && !empty && <JointNote />}
+        {!empty && !joints && <p className="hint">New pieces attach at the white dot you click. Drag a piece to move it.</p>}
       </main>
       <aside className="right" aria-label="Settings"><Settings /></aside>
 

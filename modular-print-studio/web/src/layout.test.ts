@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { findLinks, gridFor, towerFor, poseAgainst, snap, toWorld, walk, type Placed } from './layout'
+import { findLinks, gridFor, straightGap, towerFor, poseAgainst, snap, toWorld, walk, type Placed } from './layout'
 import type { Port } from './types'
 
 const straight: Port[] = [
@@ -88,4 +88,11 @@ test('a tower holds the cars asked for, up to 60', () => {
     const t = towerFor(n)
     expect(t.bays * t.levels).toBeGreaterThanOrEqual(n)
   }
+})
+
+test('a gap is only offered to a straight piece when the ends face each other in line', () => {
+  const from = toWorld(at('a', straight), straight[1])
+  const gap = (x: number, y = 0, turn = 0) => straightGap(from, [toWorld(at('b', straight, x, y, turn), straight[0])], 90, 300)
+  expect(gap(283.4)).toBe(133.4)
+  expect([gap(200), gap(600), gap(283, 5), gap(283, 0, 10)]).toEqual([null, null, null, null])
 })
