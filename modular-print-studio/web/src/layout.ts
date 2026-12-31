@@ -28,6 +28,8 @@ export const MATES: Record<string, string> = {
   grid_right: 'grid_left',
   grid_top: 'grid_bottom',
   grid_bottom: 'grid_top',
+  tower_top: 'tower_bottom',
+  tower_bottom: 'tower_top',
 }
 
 const RAD = Math.PI / 180
@@ -132,4 +134,23 @@ export function gridFor(cars: number, pitch: [number, number]): { columns: numbe
     if (score < best.score) best = { columns, rows, score }
   }
   return { columns: best.columns, rows: best.rows }
+}
+
+/** Bays and levels for a number of cars: wide enough to stand well, and to print. */
+export function towerFor(cars: number): { bays: number; levels: number } {
+  const bays = [1, 2, 3].find((n) => Math.ceil(cars / n) <= 5) ?? [3, 4, 5].find((n) => Math.ceil(cars / n) <= 12) ?? 5
+  return { bays, levels: Math.min(12, Math.max(1, Math.ceil(cars / bays))) }
+}
+
+/** Distance to an open end straight ahead that faces this one, if a straight piece can reach it. */
+export function straightGap(from: WorldPort, open: WorldPort[], min: number, max: number): number | null {
+  const c = Math.cos(from.rotation * RAD)
+  const s = Math.sin(from.rotation * RAD)
+  const gaps = open.flatMap((o) => {
+    const [dx, dy] = [o.x - from.x, o.y - from.y]
+    const ahead = dx * c + dy * s
+    const inLine = Math.abs(dy * c - dx * s) <= SAME_PLACE / 2 && facing(o.rotation, from.rotation) <= SAME_ANGLE && Math.abs(o.elevation - from.elevation) < 0.05
+    return o.type === from.type && inLine && ahead >= min && ahead <= max ? [ahead] : []
+  })
+  return gaps.length ? Math.round(Math.min(...gaps) * 100) / 100 : null
 }

@@ -9,7 +9,7 @@ import manifold3d as m3
 import numpy as np
 from pydantic import BaseModel, Field
 
-from . import garage, mcs, templates
+from . import mcs, templates, tower
 from .errors import ParameterError
 from .generators import MIN_PIECE, Module, pockets_fit_curve
 from .printers import PrinterChoice
@@ -47,7 +47,7 @@ class Fit(BaseModel):
 
 class Design(BaseModel):
     schema_version: Literal[1] = 1
-    mcs_version: Literal["MCS-1"] = "MCS-1"
+    mcs_version: Literal["MCS-1", "MCS-2"] = "MCS-2"
     printer: PrinterChoice = PrinterChoice()
     vehicle: Vehicle = Vehicle()
     fit: Fit = Fit()
@@ -87,7 +87,8 @@ class Piece:
     flat: m3.Manifold  # as printed, before that turn
     local: m3.Manifold  # moved to a common origin, to recognise equal parts
     note: str = ""  # added to the label
-    joint: tuple[float, float] | None = None  # track joint with the piece before
+    role: str = ""  # "cover" or "roof" for parts that aren't the main ones
+    joint: tuple[float, float, float] | None = None  # track joint with the piece before: x, y, heading
     rect: tuple[float, float, float, float] | None = None  # compartments, from the front
     edges: tuple = ()  # key positions around compartments
 
@@ -128,7 +129,7 @@ def _cut_plans(module: Module):
 
 
 @lru_cache(maxsize=1024)
-def split(template_id: str, version: str, params: tuple, bed: tuple, clearance: float) -> list[Piece] | None:
+def split(template_id: str, version: str, params: tuple, bed: tuple, clearance: float, standard: str = mcs.CURRENT.version) -> list[Piece] | None:
     """Cut a module into parts that fit the bed, each with its own connectors.
 
     Returns None when no allowed split fits.
@@ -137,34 +138,33 @@ def split(template_id: str, version: str, params: tuple, bed: tuple, clearance: 
     if module.grid:
         blocks = module.grid.split(bed, clearance)
         return blocks and [
-            Piece(b.solid, b.turn, b.flat, b.flat, f"{' cover' if b.role else ''}, {b.columns} × {b.rows}",
-                  rect=None if b.role else b.rect, edges=tuple(b.edges))
+            Piece(b.solid, b.turn, b.flat, b.flat, b.note, b.role, rect=b.rect, edges=tuple(b.edges))
             for b in blocks
         ]  # fmt: skip
-    width = module.params["width"]
+    std, width = mcs.STANDARDS[standard], module.params["width"]
     for cuts in _cut_plans(module):
         edges = [0.0, *cuts, module.length]
-        solids = [module.body(a, b) for a, b in zip(edges, edges[1:])] if cuts else [whole]
+        solids = [module.body(a, b) for a, b in zip(edges, edges[1:])] if cuts else module.halves() if module.halves else [whole]
         turns = [bed_rotation(s, bed) for s in solids]
         if any(t is None for t in turns):
             continue
-        faces = [(p.x, p.y, p.rotation + 180) for p in module.ports]
+        faces = [(p.x, p.y, p.rotation + 180, p.width or width) for p in module.ports]
         for c in cuts:
             f = module.path.frame(c)
-            faces.append((f.x, f.y, math.degrees(f.heading)))
+            faces.append((f.x, f.y, math.degrees(f.heading), module.info.get("narrowest", width)))
         # Pockets are symmetric about the face, so one cutter serves both sides.
-        cutter = m3.Manifold.batch_boolean([mcs.pockets(x, y, h, width, clearance) for x, y, h in faces], m3.OpType.Add)
+        cutter = m3.Manifold.batch_boolean([mcs.pockets(x, y, h, w, clearance, std) for x, y, h, w in faces], m3.OpType.Add)
         out = []
         for i, (body, turn) in enumerate(zip(solids, turns)):
             solid = body - cutter
             # Equal pieces of one module, and of different modules, are printed as copies.
             local, joint = solid, None
-            if module.path:
+            if module.path and not module.halves:
                 f = module.path.frame(edges[i])
-                joint = (f.x, f.y) if i else None
+                joint = (f.x, f.y, math.degrees(f.heading)) if i else None
                 local = solid.translate((-f.x, -f.y, 0)).rotate((0, 0, -math.degrees(f.heading)))
             note = f" (part {i + 1} of {len(solids)})" if len(solids) > 1 else ""
-            out.append(Piece(solid, turn, solid, local, note, joint))
+            out.append(Piece(solid, turn, solid, local, note, joint=joint))
         return out
     return None
 
@@ -183,6 +183,7 @@ class WorldPort:
     elevation: float
     params: dict
     type: str
+    width: float | None
 
 
 @dataclass
@@ -222,6 +223,7 @@ class Result:
     placed: list[PlacedPiece]
     joints: list[tuple[float, float]]  # track joints: two keys each
     grid_joints: list[tuple]  # between compartments: one key each, as (wall, x, z)
+    keys: list[tuple]  # where every key goes; see `_key_at`
     connections: list[Connection]
     open_ends: int
     size: tuple[float, float, float]
@@ -235,7 +237,16 @@ class Result:
 # -------------------------------------------------------------------- checks
 
 # Which connection types join. Each compartment side only takes its opposite.
-MATES = {"track": "track", "grid_left": "grid_right", "grid_right": "grid_left", "grid_top": "grid_bottom", "grid_bottom": "grid_top"}
+MATES = {"track": "track", "grid_left": "grid_right", "grid_right": "grid_left", "grid_top": "grid_bottom", "grid_bottom": "grid_top", "tower_top": "tower_bottom", "tower_bottom": "tower_top"}
+# Settings that must be equal on both sides of a joint.
+MUST_MATCH = {
+    "grid_left": ("opening_height", "wall_thickness"),
+    "grid_right": ("opening_height", "wall_thickness"),
+    "grid_top": ("opening_width", "wall_thickness"),
+    "grid_bottom": ("opening_width", "wall_thickness"),
+    "tower_top": ("bays", "bay_width", "bay_length"),
+    "tower_bottom": ("bays", "bay_width", "bay_length"),
+}
 
 SNAP_DISTANCE = 0.5
 SNAP_ANGLE = 1.0
@@ -249,12 +260,12 @@ def world_ports(inst: ModuleInstance, module: Module) -> list[WorldPort]:
     c, s = math.cos(a), math.sin(a)
     return [
         WorldPort(inst.id, p.id, inst.pose.x + p.x * c - p.y * s, inst.pose.y + p.x * s + p.y * c,
-                  (p.rotation + inst.pose.rotation) % 360, p.elevation + inst.pose.z, module.params, p.type)
+                  (p.rotation + inst.pose.rotation) % 360, p.elevation + inst.pose.z, module.params, p.type, p.width or module.params.get("width"))
         for p in module.ports
     ]  # fmt: skip
 
 
-def connect(ports: list[WorldPort], names: dict[str, str]) -> tuple[list[Connection], int, list[Issue]]:
+def connect(ports: list[WorldPort], names: dict[str, str], std: mcs.Standard) -> tuple[list[Connection], int, list[Issue]]:
     connections, issues, used, near = [], [], set(), []
     for i, a in enumerate(ports):
         for j in range(i + 1, len(ports)):
@@ -272,20 +283,21 @@ def connect(ports: list[WorldPort], names: dict[str, str]) -> tuple[list[Connect
             pair = [a.module_id, b.module_id]
             who = f"{names[a.module_id]} and {names[b.module_id]}"
             if not track:
-                side = "opening_height" if a.type in ("grid_left", "grid_right") else "opening_width"
-                same = all(a.params[k] == b.params[k] for k in (side, "wall_thickness"))
+                same = all(a.params[k] == b.params[k] for k in MUST_MATCH[a.type])
                 if not same:
-                    issues.append(Issue("error", "incompatible_connection", f"{who} don't connect: their compartments are different sizes.", pair))
+                    issues.append(Issue("error", "incompatible_connection", f"{who} don't connect: their sizes are different.", pair))
                 connections.append(Connection(a, b, same))
                 continue
             problems = []
             step = abs(a.elevation - b.elevation)
             if step > STEP_LIMIT:
                 problems.append(f"one end is {step:.1f} mm higher than the other")
-            if a.params["width"] != b.params["width"]:
+            if a.width != b.width and std.key_offset is None:
                 problems.append("the track widths are different")
             if problems:
                 issues.append(Issue("error", "incompatible_connection", f"{who} don't connect: {' and '.join(problems)}.", pair))
+            elif a.width != b.width:
+                issues.append(Issue("warning", "width_step", f"{who} have different widths, so cars can catch on the wall edge. Put a Width Change between them.", pair))
             elif any(a.params[k] != b.params[k] for k in ("wall_height", "wall_thickness")):
                 issues.append(Issue("warning", "wall_mismatch", f"{who} have different side walls, so there will be a small step in the wall.", pair))
             connections.append(Connection(a, b, not problems))
@@ -308,14 +320,13 @@ def vehicle_issues(module: Module, v: Vehicle, name: str, id: str) -> list[Issue
     warn = lambda code, text: out.append(Issue("warning", code, text, [id]))
     p, info = module.params, module.info
     if module.grid:
-        w, h, d = garage.car_space(p, v)
-        if p["opening_width"] < w or p["opening_height"] < h or p["depth"] < d:
-            warn("vehicle_fit", f"Your cars won't fit in {name}. Openings need to be at least {w:g} × {h:g} mm and {d:g} mm deep.")
+        if need := module.grid.too_small_for(v):
+            warn("vehicle_fit", f"Your cars won't fit in {name}. {need}")
         return out
-    lane = v.width + 2 * v.side_clearance
-    if p["width"] < v.width:
+    lane, width = v.width + 2 * v.side_clearance, info.get("narrowest", p["width"])
+    if width < v.width:
         warn("vehicle_width", f"{name} is narrower than your car ({v.width:g} mm).")
-    elif p["width"] < lane:
+    elif width < lane:
         warn("vehicle_width", f"{name} leaves less side room than you asked for. Use a track at least {lane:g} mm wide.")
     elif "radius" in info:
         # A straight car sticks out over a curve: its middle hugs the inside
@@ -355,17 +366,33 @@ def _front(pose: Pose, x: float, z: float) -> tuple:
     return (math.floor(pose.rotation % 360 + 0.377), math.floor(behind + 0.377)), along, z + pose.z
 
 
-def grid_joints(edges: list[tuple[str, tuple, bool]]) -> list[tuple]:
-    """Places where two compartment edges meet and at least one of them is new."""
+def _key_at(pose: Pose, x: float, y: float, z: float, heading: float, lies: int = 0) -> tuple:
+    """A key in the scene: (x, y, z, rotation, lies).
+
+    `lies` is 0 for flat under a track, or in the back of a garage: 1 along the
+    row, 2 upright.
+    """
+    a = math.radians(pose.rotation)
+    c, s = math.cos(a), math.sin(a)
+    return pose.x + x * c - y * s, pose.y + x * s + y * c, pose.z + z, (heading + pose.rotation) % 360, lies
+
+
+def _track_keys(x: float, y: float, heading: float, width: float, std: mcs.Standard) -> list[tuple]:
+    a = math.radians(heading)
+    return [_key_at(Pose(), x - o * math.sin(a), y + o * math.cos(a), 0, heading) for o in mcs.key_offsets(width, std)]
+
+
+def grid_joints(edges: list[tuple[str, tuple, bool, tuple]]) -> list[tuple]:
+    """Places where two compartment edges meet and at least one of them is new, each with its key."""
     spots: dict[tuple, dict] = {}
-    for side, (wall, x, z), printed in edges:
+    for side, (wall, x, z), printed, key in edges:
         spot = spots.setdefault((wall, math.floor(x + 0.377), math.floor(z + 0.377)), {})
-        spot[side] = ((wall, x, z), printed)
+        spot[side] = ((wall, x, z), printed, key)
     out = []
     for spot in spots.values():
         for one, other in (("right", "left"), ("top", "bottom")):
             if one in spot and other in spot and not (spot[one][1] and spot[other][1]):
-                out.append(spot[one][0])
+                out.append((spot[one][0], spot[one][2]))
     return out
 
 
@@ -375,6 +402,7 @@ def grid_joints(edges: list[tuple[str, tuple, bool]]) -> list[tuple]:
 def compile_design(design: Design) -> Result:
     bed = design.printer.volume()
     clearance = mcs.clearance_for(design.fit.preset, design.fit.custom)
+    std = mcs.STANDARDS[design.mcs_version]
     issues: list[Issue] = []
     parts: list[Part] = []
     signatures: list[np.ndarray] = []
@@ -382,8 +410,13 @@ def compile_design(design: Design) -> Result:
     joints: list[tuple[float, float]] = []
     ports: list[WorldPort] = []
     solids: list[tuple[str, m3.Manifold]] = []
-    edges: list[tuple[str, tuple, bool]] = []
+    edges: list[tuple[str, tuple, bool, tuple]] = []
+    keys: list[tuple] = []
     capacity = 0
+
+    def edges_of(inst: ModuleInstance, given) -> list[tuple]:
+        lies = {"left": 1, "right": 1, "top": 2, "bottom": 2}
+        return [(side, _front(inst.pose, x, z), inst.printed, _key_at(inst.pose, x, 0, z, 0, lies[side])) for side, x, z in given]
 
     ids = [m.id for m in design.modules]
     if len(set(ids)) != len(ids):
@@ -405,18 +438,20 @@ def compile_design(design: Design) -> Result:
         issues += vehicle_issues(module, design.vehicle, name, inst.id)
         t = templates.get(inst.template_id, inst.template_version)
         if module.grid:
-            capacity += module.grid.columns * module.grid.rows
+            capacity += module.grid.capacity
+            if isinstance(module.grid, tower.Tower) and tower.tips_over(inst.pose.z + module.grid.extent[1], module.grid):
+                issues.append(Issue("warning", "tips_over", f"{name} is tall and narrow, so it could tip over. Use more bays or fewer levels.", [inst.id]))
         if inst.printed:
             front = None
             if grid := module.grid:
-                front = (*_front(inst.pose, 0, 0), *_front(inst.pose, grid.columns * grid.pitch[0], grid.rows * grid.pitch[1])[1:])
-                edges += [(side, _front(inst.pose, x, z), True) for side, x, z in grid.edges(grid.columns, grid.rows)]
+                front = (*_front(inst.pose, 0, 0), *_front(inst.pose, *grid.extent)[1:])
+                edges += edges_of(inst, grid.outer_edges())
             placed.append(PlacedPiece(inst.id, -1, solids[-1][1], front))
             continue
-        if module.params["wall_thickness"] < 2 * design.printer.nozzle:
+        if module.params.get("wall_thickness", math.inf) < 2 * design.printer.nozzle:
             issues.append(Issue("error", "thin_wall", f"{name}: walls must be at least {2 * design.printer.nozzle:g} mm thick for your {design.printer.nozzle:g} mm nozzle.", [inst.id]))
 
-        pieces = split(inst.template_id, inst.template_version, tuple(sorted(inst.params.items())), bed, clearance)
+        pieces = split(inst.template_id, inst.template_version, tuple(sorted(inst.params.items())), bed, clearance, std.version)
         if pieces is None:
             box = whole.bounding_box()
             tall = module.grid.height if module.grid else box[5] - box[2]
@@ -426,16 +461,16 @@ def compile_design(design: Design) -> Result:
                 text = f"{name} is too big for your printer and can't be split. Try a smaller size."
             issues.append(Issue("error", "too_big", text, [inst.id]))
             continue
-        bodies = sum(p.rect is not None or not module.grid for p in pieces)
-        if bodies > 1:
+        bodies = sum(not p.role for p in pieces)
+        if bodies > 1 and not module.halves and not (module.grid and module.grid.by_design):
             issues.append(Issue("warning", "split", f"{name} is larger than your print bed, so it will print in {bodies} connecting parts.", [inst.id]))
 
         for piece in pieces:
             if piece.joint:
-                x, y = piece.joint
-                a = math.radians(inst.pose.rotation)
-                joints.append((inst.pose.x + x * math.cos(a) - y * math.sin(a), inst.pose.y + x * math.sin(a) + y * math.cos(a)))
-            edges += [(side, _front(inst.pose, x, z), False) for side, x, z in piece.edges]
+                x, y, _, heading, _ = _key_at(inst.pose, *piece.joint[:2], 0, piece.joint[2])
+                joints.append((x, y))
+                keys += _track_keys(x, y, heading, module.info.get("narrowest", module.params["width"]), std)
+            edges += edges_of(inst, piece.edges)
             sig = _signature(piece.local)
             index = next((k for k, s in enumerate(signatures) if np.allclose(s, sig, atol=0.01, rtol=0)), None)
             if index is None:
@@ -443,21 +478,26 @@ def compile_design(design: Design) -> Result:
                 signatures.append(sig)
                 lying = piece.flat.rotate((0, 0, piece.turn))
                 b = lying.bounding_box()
-                slug = t["name"].lower().replace(" ", "_").replace("-", "_") + ("_cover" if module.grid and not piece.rect else "")
+                slug = t["name"].lower().replace(" ", "_").replace("-", "_") + (f"_{piece.role}" if piece.role else "")
                 parts.append(Part(f"{t['category']}_{index + 1:02d}_{slug}", t["name"] + piece.note, lying.translate((-b[0], -b[1], -b[2])), 0))
             parts[index].count += 1
             front = piece.rect and (*_front(inst.pose, *piece.rect[:2]), *_front(inst.pose, *piece.rect[2:])[1:])
             placed.append(PlacedPiece(inst.id, index, place(piece.solid, inst.pose), front))
 
-    connections, open_ends, found = connect(ports, names)
+    connections, open_ends, found = connect(ports, names, std)
     issues += found
     printed = {m.id for m in design.modules if m.printed}
-    joints += [(c.a.x, c.a.y) for c in connections if c.compatible and c.a.type == "track" and not {c.a.module_id, c.b.module_id} <= printed]
-    between = grid_joints(edges)
+    for c in connections:
+        if c.compatible and c.a.type == "track" and not {c.a.module_id, c.b.module_id} <= printed:
+            joints.append((c.a.x, c.a.y))
+            keys += _track_keys(c.a.x, c.a.y, c.a.rotation, c.a.width, std)
+    found_joints = grid_joints(edges)
+    between = [spot for spot, _ in found_joints]
+    keys += [key for _, key in found_joints]
     held = {id for c in connections for id in (c.a.module_id, c.b.module_id)}
     for inst in design.modules:
         if inst.pose.z > SNAP_DISTANCE and inst.id not in held:
-            issues.append(Issue("error", "floating", f"{names[inst.id]} is floating. Put it back on the ground or on another garage.", [inst.id]))
+            issues.append(Issue("error", "floating", f"{names[inst.id]} is floating. Put it back on the ground or on another one.", [inst.id]))
 
     boxes = [s.bounding_box() for _, s in solids]
     for i, (id_a, a) in enumerate(solids):
@@ -466,17 +506,17 @@ def compile_design(design: Design) -> Result:
             if _boxes_touch(boxes[i], boxes[j]) and (a ^ b).volume() > OVERLAP_LIMIT:
                 issues.append(Issue("error", "overlap", f"{names[id_a]} and {names[id_b]} run into each other.", [id_a, id_b]))
 
-    if joints or between:
+    if keys:
         k = mcs.key()
         b = k.bounding_box()
-        parts.append(Part("connector_key", "Connector key", k.translate((-b[0], -b[1], 0)), 2 * len(joints) + len(between)))
+        parts.append(Part("connector_key", "Connector key", k.translate((-b[0], -b[1], 0)), len(keys)))
 
     size = (0.0, 0.0, 0.0)
     if boxes:
         arr = np.array(boxes)
         size = tuple(float(v) for v in arr[:, 3:].max(0) - arr[:, :3].min(0))
     issues.sort(key=lambda i: i.severity != "error")
-    return Result(issues, parts, placed, joints, between, connections, open_ends, size, capacity)
+    return Result(issues, parts, placed, joints, between, keys, connections, open_ends, size, capacity)
 
 
 # ----------------------------------------------------------------- estimates
@@ -512,6 +552,7 @@ def summary(result: Result) -> dict:
             for c in result.connections
         ],
         "open_ends": result.open_ends,
+        "keys": [[round(v, 2) for v in k] for k in result.keys],
         "capacity": result.capacity,
         "estimate": {"grams": round(grams), "minutes": round(minutes), "note": "Approximate. Your slicer will give exact numbers."},
     }  # fmt: skip

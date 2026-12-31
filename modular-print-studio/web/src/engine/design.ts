@@ -4,20 +4,23 @@ import printerFile from '../../../backend/studio/printers.json'
 import { ApiError } from '../errors'
 import type { Design, Issue, Params, Piece, Pose, Printer, Summary, Template } from '../types'
 import { MATES } from '../layout'
-import { carSpace, storageGrid, type Edge, type Side } from './garage'
+import { storageGrid, type Edge, type Side } from './garage'
 import { g, GENERATORS as TRACK, MIN_PIECE, pocketsFitCurve, type Module, type P } from './generators'
 import { box, keep, scoped, union, type Box, type Solid } from './kernel'
-import { clearanceFor, key, pockets } from './mcs'
+import { clearanceFor, key, keyOffset, pockets } from './mcs'
+import { parkingTower } from './tower'
 
 const RAD = Math.PI / 180
 const files = import.meta.glob<Template>('../../../backend/studio/templates/[A-Z]*.json', { eager: true, import: 'default' })
 // There is one version of each template so far.
 export const TEMPLATES = Object.values(files).sort((a, b) => (a.model_id < b.model_id ? -1 : 1))
 // Every product family adds its geometry rules here.
-const GENERATORS: typeof TRACK = { ...TRACK, storage_grid: storageGrid }
+const GENERATORS: typeof TRACK = { ...TRACK, storage_grid: storageGrid, parking_tower: parkingTower }
 export const PRINTERS: Printer[] = printerFile.printers
 
 const findTemplate = (id: string, version: string) => TEMPLATES.find((t) => t.model_id === id && t.version === version)
+
+export const categoryOf = (p: { template_id: string } | undefined) => TEMPLATES.find((t) => t.model_id === p?.template_id)?.category
 
 export function resolve(t: Template, given: Params): Params {
   for (const name of Object.keys(given)) if (!(name in t.parameters)) throw new ApiError(`${t.name} has no setting called '${name}'.`, name)
@@ -52,7 +55,8 @@ interface Cut {
   flat: Solid
   local: Solid
   note: string
-  joint?: [number, number]
+  role: string
+  joint?: [x: number, y: number, heading: number]
   rect?: Rect
   edges?: Edge[]
 }
@@ -115,8 +119,8 @@ function* cutPlans(m: Module): Generator<number[]> {
   for (let n = 1; n <= spots.length; n++) yield Array.from({ length: n }, (_, i) => spots[even(((i + 1) * (spots.length + 1)) / (n + 1)) - 1])
 }
 
-export function split(s: Source, bed: number[], clearance: number): Cut[] | null {
-  const id = `${sourceKey(s)}|${bed}|${clearance}`
+export function split(s: Source, bed: number[], clearance: number, standard?: Design['mcs_version']): Cut[] | null {
+  const id = `${sourceKey(s)}|${bed}|${clearance}|${standard}`
   const hit = cuts.get(id)
   if (hit !== undefined) return hit
   const { module, whole } = build(s)
@@ -130,30 +134,32 @@ export function split(s: Source, bed: number[], clearance: number): Cut[] | null
           turn: b.turn,
           flat: keep(b.flat),
           local: b.flat,
-          note: `${b.role ? ' cover' : ''}, ${b.columns} × ${b.rows}`,
-          rect: b.role ? undefined : b.rect,
+          note: b.note,
+          role: b.role,
+          rect: b.rect,
           edges: b.edges,
         }))
       )
     }
     for (const plan of cutPlans(module)) {
       const edges = [0, ...plan, module.length]
-      const solids = plan.length ? edges.slice(1).map((b, i) => module.body(edges[i], b)) : [whole]
+      const solids = plan.length ? edges.slice(1).map((b, i) => module.body(edges[i], b)) : module.halves ? module.halves() : [whole]
       const turns = solids.map((x) => bedRotation(x, bed))
       if (turns.includes(null)) continue
-      const faces = module.ports.map((p) => [p.x, p.y, p.rotation + 180])
+      const { width } = module.params
+      const faces = module.ports.map((p) => [p.x, p.y, p.rotation + 180, p.width ?? width])
       for (const c of plan) {
         const f = module.path!.frame(c)
-        faces.push([f.x, f.y, f.heading / RAD])
+        faces.push([f.x, f.y, f.heading / RAD, module.info.narrowest ?? width])
       }
-      const cutter = union(faces.map(([x, y, h]) => pockets(x, y, h, module.params.width, clearance)))
+      const cutter = union(faces.map(([x, y, h, w]) => pockets(x, y, h, w, clearance, standard)))
       return solids.map((x, i) => {
         const solid = keep(x.subtract(cutter))
         const note = solids.length > 1 ? ` (part ${i + 1} of ${solids.length})` : ''
-        const cut: Cut = { solid, turn: turns[i]!, flat: solid, local: solid, note }
-        if (module.path) {
+        const cut: Cut = { solid, turn: turns[i]!, flat: solid, local: solid, note, role: '' }
+        if (module.path && !module.halves) {
           const f = module.path.frame(edges[i])
-          if (i) cut.joint = [f.x, f.y]
+          if (i) cut.joint = [f.x, f.y, f.heading / RAD]
           cut.local = keep(solid.translate([-f.x, -f.y, 0]).rotate([0, 0, -f.heading / RAD]))
         }
         return cut
@@ -189,8 +195,9 @@ export interface Compiled {
   placed: { part: number; solid: Solid; front?: Front }[]
   joints: [number, number][]
   gridJoints: Spot[]
+  keys: KeySpot[]
   capacity: number
-  connections: { compatible: boolean; at: [number, number]; type: string; modules: string[] }[]
+  connections: { compatible: boolean; at: [number, number]; type: string; rotation: number; width: number; modules: string[] }[]
   openEnds: number
   size: [number, number, number]
   ok: boolean
@@ -202,11 +209,21 @@ function makePart(name: string, label: string, solid: Solid, count: number): Par
 
 // -------------------------------------------------------------------- checks
 
-function connect(items: { piece: Piece; module: Module }[], names: Map<string, string>) {
+/** Settings that must be equal on both sides of a joint. */
+const MUST_MATCH: Record<string, string[]> = {
+  grid_left: ['opening_height', 'wall_thickness'],
+  grid_right: ['opening_height', 'wall_thickness'],
+  grid_top: ['opening_width', 'wall_thickness'],
+  grid_bottom: ['opening_width', 'wall_thickness'],
+  tower_top: ['bays', 'bay_width', 'bay_length'],
+  tower_bottom: ['bays', 'bay_width', 'bay_length'],
+}
+
+function connect(items: { piece: Piece; module: Module }[], names: Map<string, string>, standard: Design['mcs_version']) {
   const ports = items.flatMap(({ piece, module }) =>
     module.ports.map((p) => {
       const [x, y] = spot(piece.pose, p.x, p.y)
-      return { id: piece.id, x, y, rotation: p.rotation + piece.pose.rotation, elevation: p.elevation + (piece.pose.z ?? 0), params: module.params, type: p.type }
+      return { id: piece.id, x, y, rotation: p.rotation + piece.pose.rotation, elevation: p.elevation + (piece.pose.z ?? 0), params: module.params, type: p.type, width: p.width ?? module.params.width }
     }),
   )
   const used = new Set<number>()
@@ -230,20 +247,21 @@ function connect(items: { piece: Piece; module: Module }[], names: Map<string, s
       const modules = [a.id, b.id]
       const at: [number, number] = [a.x, a.y]
       if (!track) {
-        const side = a.type === 'grid_left' || a.type === 'grid_right' ? 'opening_height' : 'opening_width'
-        const compatible = a.params[side] === b.params[side] && a.params.wall_thickness === b.params.wall_thickness
-        if (!compatible) issues.push({ severity: 'error', code: 'incompatible_connection', message: `${who} don't connect: their compartments are different sizes.`, modules })
-        connections.push({ compatible, at, type: a.type, modules })
+        const compatible = MUST_MATCH[a.type].every((k) => a.params[k] === b.params[k])
+        if (!compatible) issues.push({ severity: 'error', code: 'incompatible_connection', message: `${who} don't connect: their sizes are different.`, modules })
+        connections.push({ compatible, at, type: a.type, rotation: a.rotation, width: a.width, modules })
         continue
       }
       const problems: string[] = []
       const step = Math.abs(a.elevation - b.elevation)
       if (step > 0.05) problems.push(`one end is ${step.toFixed(1)} mm higher than the other`)
-      if (a.params.width !== b.params.width) problems.push('the track widths are different')
+      if (a.width !== b.width && standard === 'MCS-1') problems.push('the track widths are different')
       if (problems.length) issues.push({ severity: 'error', code: 'incompatible_connection', message: `${who} don't connect: ${problems.join(' and ')}.`, modules })
+      else if (a.width !== b.width)
+        issues.push({ severity: 'warning', code: 'width_step', message: `${who} have different widths, so cars can catch on the wall edge. Put a Width Change between them.`, modules })
       else if (a.params.wall_height !== b.params.wall_height || a.params.wall_thickness !== b.params.wall_thickness)
         issues.push({ severity: 'warning', code: 'wall_mismatch', message: `${who} have different side walls, so there will be a small step in the wall.`, modules })
-      connections.push({ compatible: !problems.length, at, type: a.type, modules })
+      connections.push({ compatible: !problems.length, at, type: a.type, rotation: a.rotation, width: a.width, modules })
     }
   }
   for (const [i, j, gap] of near)
@@ -260,14 +278,14 @@ function vehicleIssues(m: Module, v: Design['vehicle'], name: string, id: string
   const warn = (code: string, message: string) => out.push({ severity: 'warning', code, message, modules: [id] })
   const { params: p, info } = m
   if (m.grid) {
-    const [w, h, d] = carSpace(p, v)
-    if (p.opening_width < w || p.opening_height < h || p.depth < d)
-      warn('vehicle_fit', `Your cars won't fit in ${name}. Openings need to be at least ${g(w)} × ${g(h)} mm and ${g(d)} mm deep.`)
+    const need = m.grid.tooSmallFor(v)
+    if (need) warn('vehicle_fit', `Your cars won't fit in ${name}. ${need}`)
     return out
   }
   const lane = v.width + 2 * v.side_clearance
-  if (p.width < v.width) warn('vehicle_width', `${name} is narrower than your car (${g(v.width)} mm).`)
-  else if (p.width < lane) warn('vehicle_width', `${name} leaves less side room than you asked for. Use a track at least ${g(lane)} mm wide.`)
+  const width = info.narrowest ?? p.width
+  if (width < v.width) warn('vehicle_width', `${name} is narrower than your car (${g(v.width)} mm).`)
+  else if (width < lane) warn('vehicle_width', `${name} leaves less side room than you asked for. Use a track at least ${g(lane)} mm wide.`)
   else if (info.radius) {
     const reach = Math.hypot(info.radius - p.width / 2 + v.side_clearance + v.width, v.length / 2)
     if (reach > info.radius + p.width / 2 - v.side_clearance)
@@ -292,19 +310,30 @@ function front(pose: Pose, x: number, z: number): Spot {
   return [wall, pose.x * c + pose.y * s + x, z + (pose.z ?? 0)]
 }
 
+/** A key in the scene; see `_key_at` in design.py. */
+type KeySpot = Summary['keys'][number]
+const keyAt = (pose: Pose, x: number, y: number, z: number, heading: number, lies = 0): KeySpot => [...spot(pose, x, y), (pose.z ?? 0) + z, (((heading + pose.rotation) % 360) + 360) % 360, lies]
+const HERE: Pose = { x: 0, y: 0, z: 0, rotation: 0 }
+function trackKeys(x: number, y: number, heading: number, width: number, standard: Design['mcs_version']): KeySpot[] {
+  const offset = keyOffset(width, standard)
+  return [-offset, offset].map((o) => keyAt(HERE, x - o * Math.sin(heading * RAD), y + o * Math.cos(heading * RAD), 0, heading))
+}
+
 /** Places where two compartment edges meet and at least one of them is new. */
-function meetings(edges: { side: Side; spot: Spot; printed: boolean }[]): Spot[] {
-  const spots = new Map<string, Partial<Record<Side, { spot: Spot; printed: boolean }>>>()
-  for (const { side, spot, printed } of edges) {
+interface PlacedEdge { side: Side; spot: Spot; printed: boolean; key: KeySpot }
+function meetings(edges: PlacedEdge[]): PlacedEdge[] {
+  const spots = new Map<string, Partial<Record<Side, PlacedEdge>>>()
+  for (const edge of edges) {
+    const { side, spot } = edge
     const id = `${spot[0]}|${Math.floor(spot[1] + 0.377)}|${Math.floor(spot[2] + 0.377)}`
-    spots.set(id, { ...spots.get(id), [side]: { spot, printed } })
+    spots.set(id, { ...spots.get(id), [side]: edge })
   }
   const pairs: [Side, Side][] = [['right', 'left'], ['top', 'bottom']] // prettier-ignore
   return [...spots.values()].flatMap((s) =>
     pairs.flatMap(([one, other]) => {
       const a = s[one]
       const b = s[other]
-      return a && b && !(a.printed && b.printed) ? [a.spot] : []
+      return a && b && !(a.printed && b.printed) ? [a] : []
     }),
   )
 }
@@ -326,7 +355,13 @@ export function compile(design: Design): Compiled {
   const signatures: number[][] = []
   const placed: Compiled['placed'] = []
   const joints: [number, number][] = []
-  const edges: { side: Side; spot: Spot; printed: boolean }[] = []
+  const edges: PlacedEdge[] = []
+  const keys: KeySpot[] = []
+  const standard = design.mcs_version
+  const placeEdges = (piece: Piece, given: Edge[]) => {
+    for (const [side, x, z] of given)
+      edges.push({ side, spot: front(piece.pose, x, z), printed: piece.printed, key: keyAt(piece.pose, x, 0, z, 0, side === 'left' || side === 'right' ? 1 : 2) })
+  }
   let capacity = 0
   const items: { piece: Piece; module: Module; solid: Solid }[] = []
   const names = new Map(design.modules.map((m, i) => [m.id, `#${i + 1} ${findTemplate(m.template_id, m.template_version)?.name ?? m.template_id}`]))
@@ -347,37 +382,44 @@ export function compile(design: Design): Compiled {
     issues.push(...vehicleIssues(module, design.vehicle, name, piece.id))
     const t = findTemplate(piece.template_id, piece.template_version)!
     const { grid } = module
-    if (grid) capacity += grid.columns * grid.rows
+    if (grid) capacity += grid.capacity
+    if (grid?.tipsOver?.((piece.pose.z ?? 0) + grid.extent[1]))
+      issues.push({ severity: 'warning', code: 'tips_over', message: `${name} is tall and narrow, so it could tip over. Use more bays or fewer levels.`, modules: [piece.id] })
     const across = ([x0, z0, x1, z1]: Rect): Front => {
       const [, x, z] = front(piece.pose, x1, z1)
       return [...front(piece.pose, x0, z0), x, z]
     }
     if (piece.printed) {
-      if (grid) for (const [side, x, z] of grid.edges(grid.columns, grid.rows)) edges.push({ side, spot: front(piece.pose, x, z), printed: true })
-      placed.push({ part: -1, solid: items.at(-1)!.solid, front: grid && across([0, 0, grid.columns * grid.pitch[0], grid.rows * grid.pitch[1]]) })
+      if (grid) placeEdges(piece, grid.outerEdges())
+      placed.push({ part: -1, solid: items.at(-1)!.solid, front: grid && across([0, 0, ...grid.extent]) })
       continue
     }
     const { nozzle } = design.printer
     if (module.params.wall_thickness < 2 * nozzle) error('thin_wall', `${name}: walls must be at least ${g(2 * nozzle)} mm thick for your ${g(nozzle)} mm nozzle.`)
-    const pieces = split(piece, bed, clearance)
+    const pieces = split(piece, bed, clearance, standard)
     if (!pieces) {
       const b = box(whole)
       const tall = grid ? grid.height : b[5] - b[2]
       error('too_big', tall > bed[2] ? `${name} is ${tall.toFixed(0)} mm tall on the print bed but your printer can only print ${g(bed[2])} mm high.` : `${name} is too big for your printer and can't be split. Try a smaller size.`)
       continue
     }
-    const bodies = pieces.filter((p) => p.rect || !grid).length
-    if (bodies > 1)
+    const bodies = pieces.filter((p) => !p.role).length
+    if (bodies > 1 && !module.halves && !grid?.byDesign)
       issues.push({ severity: 'warning', code: 'split', message: `${name} is larger than your print bed, so it will print in ${bodies} connecting parts.`, modules: [piece.id] })
     for (const cut of pieces) {
-      if (cut.joint) joints.push(spot(piece.pose, ...cut.joint))
-      for (const [side, x, z] of cut.edges ?? []) edges.push({ side, spot: front(piece.pose, x, z), printed: false })
+      if (cut.joint) {
+        const [jx, jy, heading] = cut.joint
+        const [x, y] = spot(piece.pose, jx, jy)
+        joints.push([x, y])
+        keys.push(...trackKeys(x, y, heading + piece.pose.rotation, module.info.narrowest ?? module.params.width, standard))
+      }
+      placeEdges(piece, cut.edges ?? [])
       const sig = [...box(cut.local), cut.local.volume() / 1000, cut.local.surfaceArea() / 1000]
       let index = signatures.findIndex((s) => s.every((v, k) => Math.abs(v - sig[k]) <= 0.01))
       if (index < 0) {
         index = parts.length
         signatures.push(sig)
-        const slug = t.name.toLowerCase().replaceAll(' ', '_').replaceAll('-', '_') + (grid && !cut.rect ? '_cover' : '')
+        const slug = t.name.toLowerCase().replaceAll(' ', '_').replaceAll('-', '_') + (cut.role && `_${cut.role}`)
         parts.push(makePart(`${t.category}_${String(index + 1).padStart(2, '0')}_${slug}`, t.name + cut.note, cut.flat.rotate([0, 0, cut.turn]), 0))
       }
       parts[index].count++
@@ -385,15 +427,21 @@ export function compile(design: Design): Compiled {
     }
   }
 
-  const linked = connect(items, names)
+  const linked = connect(items, names, standard)
   issues.push(...linked.issues)
   const printed = new Set(design.modules.filter((m) => m.printed).map((m) => m.id))
-  joints.push(...linked.connections.filter((c) => c.compatible && c.type === 'track' && !c.modules.every((id) => printed.has(id))).map((c) => c.at))
-  const gridJoints = meetings(edges)
+  for (const c of linked.connections)
+    if (c.compatible && c.type === 'track' && !c.modules.every((id) => printed.has(id))) {
+      joints.push(c.at)
+      keys.push(...trackKeys(...c.at, c.rotation, c.width, standard))
+    }
+  const between = meetings(edges)
+  const gridJoints = between.map((e) => e.spot)
+  keys.push(...between.map((e) => e.key))
   const held = new Set(linked.connections.flatMap((c) => c.modules))
   for (const m of design.modules)
     if ((m.pose.z ?? 0) > 0.5 && !held.has(m.id))
-      issues.push({ severity: 'error', code: 'floating', message: `${names.get(m.id)} is floating. Put it back on the ground or on another garage.`, modules: [m.id] })
+      issues.push({ severity: 'error', code: 'floating', message: `${names.get(m.id)} is floating. Put it back on the ground or on another one.`, modules: [m.id] })
 
   const boxes = items.map((i) => box(i.solid))
   for (let i = 0; i < items.length; i++)
@@ -402,7 +450,7 @@ export function compile(design: Design): Compiled {
         const modules = [items[i].piece.id, items[j].piece.id]
         issues.push({ severity: 'error', code: 'overlap', message: `${names.get(modules[0])} and ${names.get(modules[1])} run into each other.`, modules })
       }
-  if (joints.length || gridJoints.length) parts.push(makePart('connector_key', 'Connector key', key(), 2 * joints.length + gridJoints.length))
+  if (keys.length) parts.push(makePart('connector_key', 'Connector key', key(), keys.length))
 
   const size = [0, 1, 2].map((k) => (boxes.length ? Math.max(...boxes.map((b) => b[k + 3])) - Math.min(...boxes.map((b) => b[k])) : 0)) as [number, number, number]
   const errors = issues.filter((i) => i.severity === 'error')
@@ -412,6 +460,7 @@ export function compile(design: Design): Compiled {
     placed,
     joints,
     gridJoints,
+    keys,
     capacity,
     connections: linked.connections,
     openEnds: linked.openEnds,
@@ -440,6 +489,7 @@ export function summarise(r: Compiled): Summary {
     part_count: r.parts.reduce((n, p) => n + p.count, 0),
     size: r.size.map(one),
     open_ends: r.openEnds,
+    keys: r.keys.map((k) => k.map((v) => Math.round(v * 100) / 100) as KeySpot),
     capacity: r.capacity,
     estimate: { grams: Math.round(grams), minutes: Math.round(minutes), note: 'Approximate. Your slicer will give exact numbers.' },
   }

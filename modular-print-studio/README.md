@@ -1,6 +1,6 @@
 # Modular Print Studio
 
-Design modular 1:64 car tracks, garages and wall organizers in the browser and download
+Design modular 1:64 car tracks, garages, wall organizers and parking towers in the browser and download
 print-ready files, with no CAD knowledge needed. A standalone app; it shares no code with the rest of this
 repository.
 
@@ -56,6 +56,11 @@ designer.
 | Projects | Save, open, rename, duplicate, delete. No version history. |
 | Accounts, plans and payments, analytics | Not started. Projects belong to a random key in the browser. |
 | Smart Garage | First version: 6 templates, sized from the number of cars and their size, open / window / closed lift-off fronts, table or wall, Expand Garage, printed parts left out of later downloads. |
+| Towers | First version: Parking Tower and Slim Tower. Open levels that stack on pegs, no keys. No ramps or lift between levels. |
+| Builders | Track, Garage and Tower are separate builders: each project belongs to one and shows only its pieces. Older mixed projects still open. |
+| Joints | Show joints makes the pieces see-through and draws every connector key in place. Width Change joins tracks of different widths. Adjustable Straight slides 15 mm either way, and sets its own length when added to a gap that is straight ahead. |
+| Joints, still missing | Garages with different compartment sizes, and tracks to garages or towers. |
+| Scale car | A blueprint of the user's car, at the size under "Your cars". Drawn only, never exported. |
 | Smart Garage, still missing | Sliding and hinged doors, drawers, printed text labels. |
 | Parking, Display, Storage, Accessories, City, Custom builder | Not started (V2 / V3 in the PRD extension). Wall Display covers a small part of Display. |
 | Free / premium templates | Every template has a `tier`, shown in the library. All are free; nothing is charged or enforced. |
@@ -76,9 +81,12 @@ template JSON + settings -> generator -> path + section -> sweep -> solid
     -> split to fit the bed -> cut connector pockets -> check -> STL / 3MF / PDF
 ```
 
-- `backend/studio/mcs.py`: the connection standard, MCS-1. Every joint is two flat faces
-  held by two loose I-shaped keys pressed in from below. All ends are identical, so a
-  left curve is a right curve turned around. Released versions must never change.
+- `backend/studio/mcs.py`: the connection standard. Every joint is two flat faces and two
+  loose keys, pressed in from below. In MCS-2 the keys sit 10 mm either side of the centre
+  line on every track, so any end fits any other end at the same height, whatever the width.
+  MCS-1 placed them at a quarter of the width. A project with tracks already marked as
+  printed stays on MCS-1, so new pieces still fit them; other projects move to MCS-2 when
+  opened. Each design records its version. Never edit a released version.
 - `backend/studio/templates/`: one JSON file per module, checked against `_schema.json`.
 - `backend/studio/generators.py`: the geometry rules. Most modules are only a path and a
   height profile. Raised modules are solid to the ground, so all print without supports.
@@ -86,6 +94,9 @@ template JSON + settings -> generator -> path + section -> sweep -> solid
   is split, and has a key pocket in the middle of every outer edge of its back. That is
   why parts printed later fit those printed before. On a wall, the screws carry the
   weight and the wall holds the keys in.
+- `backend/studio/tower.py`: levels with a post on every bay line. Pegs drop into sockets
+  under the next level, and the posts carry the weight.
+- `web/src/Car.tsx`: the blueprint car and where it stands.
 - `backend/studio/design.py`: splitting, connections, overlaps, car and printer checks.
   Oversized modules are rebuilt as shorter pieces with real connectors, not sliced.
 - `backend/studio/export.py`, `guide.py`, `jobs.py`: files, assembly guide, export jobs.

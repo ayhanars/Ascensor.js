@@ -11,7 +11,7 @@
   "group": "Hills & ramps",
   "description": "Catches cars after a jump.",
   "generator": "landing",
-  "connection_standard": "MCS-1",
+  "connection_standard": "MCS-2",
   "parameters": {
     "length": {
       "type": "number",

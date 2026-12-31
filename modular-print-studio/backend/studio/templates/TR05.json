@@ -11,7 +11,7 @@
   "group": "Curves",
   "description": "A tight corner.",
   "generator": "curve",
-  "connection_standard": "MCS-1",
+  "connection_standard": "MCS-2",
   "parameters": {
     "radius": {
       "type": "number",

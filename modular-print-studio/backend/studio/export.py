@@ -124,10 +124,7 @@ def fit_test() -> bytes:
     cuts = []
     for i, c in enumerate(COUPON_CLEARANCES):
         centre = pitch * (i + 0.5)
-        # Reuse the real pocket cutter; the two pockets sit at +/- width / 4.
-        both = mcs.pockets(0, 0, 90, 400, c, std).translate((centre + 100, 16, 0))
-        window = m3.Manifold.cube((pitch, 40, 20)).translate((pitch * i, -10, -10))
-        cuts.append(both ^ window)
+        cuts.append(mcs.pocket(centre, 16, 90, c, std))
         for d in range(i + 1):
             cuts.append(m3.Manifold.cylinder(2, 0.8, 0.8, 16).translate((centre + (d - i / 2) * 2.8, 3, std.base_thickness - 0.6)))
     bar = bar - m3.Manifold.batch_boolean(cuts, m3.OpType.Add)

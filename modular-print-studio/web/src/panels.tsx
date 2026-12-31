@@ -1,32 +1,33 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api } from './api'
 import { GROUP_COLORS } from './Scene'
-import { gridFor } from './layout'
-import { isGarage, pitchOf, roomFor, shapeOf, useStudio } from './store'
-import type { Design, FitPreset, NumberSpec, ParamSpec, Piece, Value } from './types'
+import { BUILDERS, holds, isBuilding, layoutFor, roomIn, shapeOf, useStudio } from './store'
+import type { Design, FitPreset, NumberSpec, ParamSpec, Piece, Template, Value } from './types'
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1)
-const CATEGORIES: Record<string, string> = { track: 'Tracks', garage: 'Garages' }
-
 export function Library({ onAdded }: { onAdded?: () => void }) {
   const templates = useStudio((s) => s.templates)
   const add = useStudio((s) => s.add)
-  const hasGarage = useStudio((s) => s.design.modules.length > 0 && s.design.modules.every((m) => m.template_id.startsWith('SG')))
+  const builder = useStudio((s) => s.builder)
+  // Each builder has its own pieces. Older projects may already mix them.
+  const used = useStudio((s) => [...new Set(s.design.modules.map((m) => s.templates.find((t) => t.model_id === m.template_id)?.category))].sort().join())
+  const categories = Object.keys(BUILDERS).filter((c) => c === builder || used.split(',').includes(c))
   const [chosen, choose] = useState<string | null>(null)
-  const category = chosen ?? (hasGarage ? 'garage' : 'track')
-  const categories = [...new Set(templates.map((t) => t.category))].sort((a, b) => Object.keys(CATEGORIES).indexOf(a) - Object.keys(CATEGORIES).indexOf(b))
+  const category = chosen && categories.includes(chosen) ? chosen : builder
   const groups = [...new Set(templates.filter((t) => t.category === category).map((t) => t.group))]
   const order = Object.keys(GROUP_COLORS)
   groups.sort((a, b) => order.indexOf(a) - order.indexOf(b))
   return (
     <nav className="library" aria-label="Pieces">
-      <div className="segments" role="group" aria-label="Product">
-        {categories.map((c) => (
-          <button key={c} aria-pressed={c === category} onClick={() => choose(c)}>
-            {CATEGORIES[c] ?? capital(c)}
-          </button>
-        ))}
-      </div>
+      {categories.length > 1 && (
+        <div className="segments" role="group" aria-label="Builder">
+          {categories.map((c) => (
+            <button key={c} aria-pressed={c === category} onClick={() => choose(c)}>
+              {BUILDERS[c].name}
+            </button>
+          ))}
+        </div>
+      )}
       {groups.map((g) => (
         <section key={g}>
           {groups.length > 1 && <h2>{g}</h2>}
@@ -37,7 +38,7 @@ export function Library({ onAdded }: { onAdded?: () => void }) {
                 <li key={t.model_id}>
                   <button className="tile" title={t.description} onClick={() => void add(t.model_id).then(onAdded)}>
                     <svg viewBox="0 0 40 40" aria-hidden style={{ color: GROUP_COLORS[g] }}>
-                      <path className={t.icon.filled ? 'side' : category === 'garage' ? 'thin' : undefined} d={t.icon.path} />
+                      <path className={t.icon.filled ? 'side' : category !== 'track' ? 'thin' : undefined} d={t.icon.path} />
                     </svg>
                     <span>{t.name}</span>
                     {t.tier === 'premium' && <small>Premium</small>}
@@ -118,32 +119,33 @@ function ParamControl({ spec, value, onChange }: { spec: ParamSpec; value: Value
 
 const cars = (spec: Partial<NumberSpec> = {}): NumberSpec => ({ type: 'number', label: 'Cars it holds', default: 20, min: 1, max: 200, step: 1, unit: 'count', ...spec })
 
-function GarageTools({ piece }: { piece: Piece }) {
+function BuildingTools({ piece, template }: { piece: Piece; template: Template }) {
   const { setMany, expand } = useStudio.getState()
   const vehicle = useStudio((s) => s.design.vehicle)
-  const [extra, setExtra] = useState('20')
-  const holds = (piece.params.columns as number) * (piece.params.rows as number)
-  const room = roomFor(vehicle, piece.params.parking)
+  const [extra, setExtra] = useState(template.category === 'tower' ? '3' : '20')
+  const tower = template.category === 'tower'
+  const most = tower ? 60 : 200
+  const room = roomIn(template, vehicle, piece.params)
   const fits = Object.entries(room).every(([k, v]) => piece.params[k] === v)
   const n = Number(extra)
-  const valid = Number.isInteger(n) && n >= 1 && n <= 200
+  const valid = Number.isInteger(n) && n >= 1 && n <= (tower ? 12 * Number(piece.params.bays) : 200)
   return (
     <>
-      <NumberControl spec={cars()} value={holds} onChange={(v) => setMany(piece.id, gridFor(v, pitchOf(piece.params)))} />
-      <section className="expand" aria-label="Expand garage">
-        <h3>Expand garage</h3>
-        <p className="muted">Adds a matching garage. What you printed before stays as it is.</p>
+      <NumberControl spec={cars({ max: most })} value={holds(piece.params)} onChange={(v) => setMany(piece.id, layoutFor(template, v, piece.params))} />
+      <section className="expand" aria-label={`Expand ${template.category}`}>
+        <h3>Expand {template.category}</h3>
+        <p className="muted">{tower ? 'Adds matching levels on top.' : 'Adds a matching garage.'} What you printed before stays as it is.</p>
         <label>
           More cars
           <input type="number" inputMode="numeric" min={1} max={200} value={extra} aria-invalid={!valid} onChange={(e) => setExtra(e.target.value)} />
         </label>
         <div className="actions">
-          <button className="primary" disabled={!valid} onClick={() => void expand(piece.id, n, 'right')}>Add beside</button>
-          <button disabled={!valid} onClick={() => void expand(piece.id, n, 'top')}>Add on top</button>
+          {!tower && <button className="primary" disabled={!valid} onClick={() => void expand(piece.id, n, 'right')}>Add beside</button>}
+          <button className={tower ? 'primary' : undefined} disabled={!valid} onClick={() => void expand(piece.id, n, 'top')}>Add on top</button>
         </div>
       </section>
       {!fits && !piece.printed && (
-        <button onClick={() => void setMany(piece.id, room).then((e) => e && useStudio.getState().notify(e, 'error'))}>Size compartments to my cars</button>
+        <button onClick={() => void setMany(piece.id, room).then((e) => e && useStudio.getState().notify(e, 'error'))}>Size it to my cars</button>
       )}
     </>
   )
@@ -155,7 +157,7 @@ function PieceSettings({ id }: { id: string }) {
   const { setParam, turnAround, duplicate, remove, rotate, select, setPrinted } = useStudio.getState()
   if (!piece || !template) return null
   const own = Object.entries(template.parameters).filter(([, s]) => !('shared' in s && s.shared))
-  const garage = isGarage(template)
+  const building = isBuilding(template)
   const control = ([name, spec]: [string, ParamSpec]) => (
     <ParamControl key={`${id}.${name}`} spec={spec} value={piece.params[name]} onChange={(v) => setParam(id, name, v)} />
   )
@@ -167,11 +169,11 @@ function PieceSettings({ id }: { id: string }) {
       <h2 className="title">{template.name}</h2>
       <p className="muted">{template.description}</p>
       <div className="actions">
-        {!garage && <button onClick={() => void turnAround(id)} title="Attach by the next end. Turns a left curve into a right one, or a climb into a descent.">
+        {!building && !('end_width' in template.parameters) && <button onClick={() => void turnAround(id)} title="Attach by the next end. Turns a left curve into a right one, or a climb into a descent.">
           Turn around
         </button>}
-        <button onClick={() => rotate(id, garage ? 90 : 15)} title={`Rotate ${garage ? 90 : 15} degrees. Also disconnects the piece.`}>
-          Rotate {garage ? 90 : 15}°
+        <button onClick={() => rotate(id, building ? 90 : 15)} title={`Rotate ${building ? 90 : 15} degrees. Also disconnects the piece.`}>
+          Rotate {building ? 90 : 15}°
         </button>
         <button onClick={() => void duplicate(id)}>Duplicate</button>
         <button className="danger" onClick={() => remove(id)}>
@@ -182,7 +184,7 @@ function PieceSettings({ id }: { id: string }) {
         <input type="checkbox" checked={piece.printed} onChange={(e) => setPrinted([id], e.target.checked)} />
         Already printed
       </label>
-      {garage && <GarageTools piece={piece} />}
+      {building && <BuildingTools piece={piece} template={template} />}
       {own.filter(([, s]) => !s.advanced).map(control)}
       {own.some(([, s]) => s.advanced) && (
         <details>
@@ -207,6 +209,7 @@ function ProjectSettings() {
   const design = useStudio((s) => s.design)
   const templates = useStudio((s) => s.templates)
   const fitPresets = useStudio((s) => s.fitPresets)
+  const builder = useStudio((s) => s.builder)
   const capacity = useStudio((s) => s.summary?.capacity ?? 0)
   const { setShared, settings, select } = useStudio.getState()
   const of = (id: string) => templates.find((t) => t.model_id === id)
@@ -228,10 +231,10 @@ function ProjectSettings() {
   const fits: [FitPreset, string][] = [['tight', 'Tight'], ['standard', 'Standard'], ['loose', 'Loose'], ['custom', 'Custom']] // prettier-ignore
   return (
     <>
-      <h2 className="title">Your project</h2>
+      <h2 className="title">Your {builder}</h2>
       {design.modules.length ? (
         <>
-          {capacity > 0 && <p>Room for <b>{capacity} cars</b> in your garages.</p>}
+          {capacity > 0 && <p>Room for <b>{capacity} cars</b>.</p>}
           {shared.filter(([, s]) => !s.advanced).map(sharedControl)}
           {first && (
             <details>
@@ -253,7 +256,7 @@ function ProjectSettings() {
       )}
       <details>
         <summary>Your cars</summary>
-        <p className="muted">New garages are sized for these, and we'll warn you when something is too small for them.</p>
+        <p className="muted">New garages and towers are sized for these, the blueprint car shows them, and we'll warn you when something is too small for them.</p>
         <div className="actions">
           {CAR_SIZES.map(([name, size]) => (
             <button key={name} onClick={() => settings({ vehicle: { ...useStudio.getState().design.vehicle, ...size } })}>{name}</button>

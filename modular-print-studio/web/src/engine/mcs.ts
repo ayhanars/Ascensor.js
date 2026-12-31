@@ -1,4 +1,4 @@
-// Modular Connection Standard, version 1. See backend/studio/mcs.py, which
+// Modular Connection Standard. See backend/studio/mcs.py, which
 // explains the design. Released versions must never change.
 
 import { ApiError } from '../errors'
@@ -14,6 +14,8 @@ export const MCS = {
   neckHalfLength: 5,
   keyHalfLength: 10,
 }
+/** Distance of each key from the centre line. MCS-1 used a quarter of the width. */
+export const keyOffset = (width: number, standard: Design['mcs_version'] = 'MCS-2') => (standard === 'MCS-1' ? width / 4 : 10)
 export const FIT_PRESETS: Record<string, number> = { tight: 0.1, standard: 0.18, loose: 0.28 }
 
 export function clearanceFor({ preset, custom }: Design['fit']): number {
@@ -36,7 +38,8 @@ export const key = (): Solid => extrude(shape(0), MCS.keyHeight)
 export const pocket = (x: number, y: number, headingDeg: number, clearance: number): Solid =>
   extrude(shape(clearance), MCS.pocketDepth + 1).rotate([0, 0, headingDeg]).translate([x, y, -1])
 
-export function pockets(x: number, y: number, headingDeg: number, width: number, clearance: number): Solid {
+export function pockets(x: number, y: number, headingDeg: number, width: number, clearance: number, standard?: Design['mcs_version']): Solid {
+  const offset = keyOffset(width, standard)
   const cutter = pocket(0, 0, 0, clearance)
-  return union([-width / 4, width / 4].map((o) => cutter.translate([0, o, 0]))).rotate([0, 0, headingDeg]).translate([x, y, 0])
+  return union([-offset, offset].map((o) => cutter.translate([0, o, 0]))).rotate([0, 0, headingDeg]).translate([x, y, 0])
 }

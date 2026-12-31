@@ -63,6 +63,8 @@ def _designs():
     yield chain([("TR01", {}), ("TR13", {}), ("TR04", {"width": 70, "radius": 60}), ("TR19", {}), ("TR17", {})], printer=mini)
     yield chain([("TR07", {}), ("TR06", {}), ("TR12", {"height": 60}), ("TR05", {"radius": 45, "angle": 180}), ("TR14", {})],
                 vehicle={"width": 45, "length": 110, "height": 40, "side_clearance": 4}, printer={"profile_id": "prusa-mk4", "nozzle": 0.8})  # fmt: skip
+    yield chain([("TR01", {}), ("TR22", {}), ("TR05", {"width": 80}), ("TR23", {"width": 80}), ("TR01", {"width": 100})], printer=mini)
+    yield chain([("TR02", {"width": 80}), ("TR05", {"width": 80}), ("TR01", {})], mcs_version="MCS-1")
     crossing = chain([("TR01", {})])
     crossing["modules"] += [{**crossing["modules"][0], "id": "b", "pose": {"x": 60, "y": -50, "rotation": 80}},
                             {**crossing["modules"][0], "id": "c", "pose": {"x": 156, "y": 2, "rotation": 5}}]  # fmt: skip
@@ -76,6 +78,16 @@ def _designs():
             {"id": "c", "template_id": "SG01", "params": small, "pose": {"z": 5 * pitch}},
             {"id": "d", "template_id": "SG05", "pose": {"x": -400, "y": 30, "rotation": 90}},
             {"id": "t", "template_id": "TR01", "pose": {"x": 0, "y": -200}},
+        ],
+    }  # fmt: skip
+    top = {"bays": 3, "levels": 2, "clear_height": 50, "roof": "covered"}
+    yield {
+        "modules": [
+            {"id": "a", "template_id": "PT01", "params": {"roof": "open"}, "printed": True},
+            {"id": "b", "template_id": "PT01", "params": top, "pose": {"z": 195}},
+            {"id": "c", "template_id": "PT02", "params": {"levels": 11}, "pose": {"x": 400}},
+            {"id": "d", "template_id": "PT01", "params": {"roof": "open", "bays": 5}, "pose": {"x": 800}},
+            {"id": "e", "template_id": "PT02", "params": {"bay_length": 50}, "pose": {"x": 800, "z": 195}},
         ],
     }  # fmt: skip
     yield {

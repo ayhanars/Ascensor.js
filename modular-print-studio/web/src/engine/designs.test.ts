@@ -14,6 +14,8 @@ test('whole designs get the same verdict, parts and estimates', () => {
     expect(got.issues).toEqual(summary.issues)
     expect(got.open_ends).toBe(summary.open_ends)
     expect(got.capacity).toBe(summary.capacity)
+    expect(got.keys.length).toBe(summary.keys.length)
+    got.keys.forEach((k, i) => k.forEach((v, n) => expect(Math.abs(v - summary.keys[i][n])).toBeLessThan(0.03)))
     expect(got.parts.map((p) => [p.name, p.label, p.count])).toEqual(summary.parts.map((p) => [p.name, p.label, p.count]))
     got.parts.forEach((p, i) => p.size.forEach((v, k) => expect(v).toBeCloseTo(summary.parts[i].size[k], 0)))
     expect(Math.abs(got.estimate.grams - summary.estimate.grams)).toBeLessThanOrEqual(1)

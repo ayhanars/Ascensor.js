@@ -11,7 +11,7 @@
   "group": "Curves",
   "description": "A quick wiggle to slow cars down.",
   "generator": "chicane",
-  "connection_standard": "MCS-1",
+  "connection_standard": "MCS-2",
   "parameters": {
     "angle": {
       "type": "number",

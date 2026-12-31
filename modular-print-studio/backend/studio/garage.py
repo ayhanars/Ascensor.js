@@ -34,13 +34,12 @@ SCREW, SCREW_HEAD = 4.5, 9.0  # hole for a 4 mm countersunk screw
 class Block:
     """One printable part of a grid."""
 
-    role: str  # "" for the compartments, or "cover"
-    columns: int
-    rows: int
+    role: str  # "" for the main parts, otherwise "cover" or "roof"
+    note: str  # added to the product's name on the parts list
     flat: m3.Manifold  # as printed
     solid: m3.Manifold  # as assembled, in the module's coordinates
     turn: float
-    rect: tuple[float, float, float, float]  # seen from the front: x0, z0, x1, z1
+    rect: tuple[float, float, float, float] | None  # seen from the front: x0, z0, x1, z1
     edges: list[tuple[str, float, float]]  # key positions: side, x, z
 
 
@@ -65,6 +64,18 @@ class Grid:
     wall: float
     cover: str
     screws: bool
+    side_on: bool = False
+
+    by_design = False  # a grid is only cut up if the printer is too small
+
+    @property
+    def extent(self) -> tuple[float, float]:
+        """Width and height as seen from the front."""
+        return self.columns * self.pitch[0], self.rows * self.pitch[1]
+
+    @property
+    def capacity(self) -> int:
+        return self.columns * self.rows
 
     @property
     def pitch(self) -> tuple[float, float]:
@@ -90,6 +101,9 @@ class Grid:
         for c in range(columns):
             out += [("bottom", (c + 0.5) * pw, 0.0), ("top", (c + 0.5) * pw, rows * ph)]
         return out
+
+    def outer_edges(self) -> list[tuple[str, float, float]]:
+        return self.edges(self.columns, self.rows)
 
     def body(self, columns: int, rows: int, clearance: float | None = None) -> m3.Manifold:
         (pw, ph), t, top = self.pitch, self.wall, self.height
@@ -178,15 +192,22 @@ class Grid:
                 x, z = sum(widths[:i]) * pw, sum(heights[:j]) * ph
                 rect = (x, z, x + columns * pw, z + rows * ph)
                 edges = [(side, x + ex, z + ez) for side, ex, ez in self.edges(columns, rows)]
-                out.append(Block("", columns, rows, flat, self._stand(flat).translate((x, 0, z)), turn, rect, edges))
+                out.append(Block("", f", {columns} × {rows}", flat, self._stand(flat).translate((x, 0, z)), turn, rect, edges))
                 if lid:
-                    out.append(Block("cover", columns, rows, lid, self._close(lid, columns).translate((x, 0, z)), turn, rect, []))
+                    out.append(Block("cover", f" cover, {columns} × {rows}", lid, self._close(lid, columns).translate((x, 0, z)), turn, None, []))
         return out
+
+    def too_small_for(self, v) -> str | None:
+        across, along = (v.length, v.width) if self.side_on else (v.width, v.length)
+        w, h, d = across + 1, v.height + LIP + 1, along + LIP_BACK + 1
+        if self.opening[0] >= w and self.opening[1] >= h and self.depth >= d:
+            return None
+        return f"Openings need to be at least {w:g} × {h:g} mm and {d:g} mm deep."
 
 
 def storage_grid(p: dict) -> Module:
     grid = Grid(int(p["columns"]), int(p["rows"]), (p["opening_width"], p["opening_height"]), p["depth"],
-                p["wall_thickness"], p["cover"], p["mount"] == "wall")  # fmt: skip
+                p["wall_thickness"], p["cover"], p["mount"] == "wall", p["parking"] == "side-on")  # fmt: skip
     pw, ph = grid.pitch
     room = 2 * POCKET_REACH + SCREW_HEAD + 0.2
     if grid.screws and ph < room:
@@ -201,8 +222,3 @@ def storage_grid(p: dict) -> Module:
     ]
     return Module(p, ports, 0, lambda *_: grid.whole(), "nowhere", grid=grid)
 
-
-def car_space(p: dict, v) -> tuple[float, float, float]:
-    """Smallest (width, height, depth) of a compartment that takes the car."""
-    across, along = (v.width, v.length) if p["parking"] == "nose-in" else (v.length, v.width)
-    return across + 1, v.height + LIP + 1, along + LIP_BACK + 1

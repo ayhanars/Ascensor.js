@@ -2,7 +2,7 @@ import { BufferAttribute, BufferGeometry } from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { create } from 'zustand'
 import { api, ApiError } from './api'
-import { findLinks, gridFor, MATES, normalise, poseAgainst, snap, toWorld, walk, type Placed, type PortRef, type WorldPort } from './layout'
+import { findLinks, gridFor, MATES, towerFor, normalise, poseAgainst, snap, straightGap, toWorld, walk, type Placed, type PortRef, type WorldPort } from './layout'
 import { storage } from './storage'
 import type { Design, Params, Piece, Port, Pose, Printer, ProjectInfo, Summary, Template, Value } from './types'
 
@@ -17,7 +17,7 @@ const HISTORY_LIMIT = 100
 
 export const emptyDesign = (): Design => ({
   schema_version: 1,
-  mcs_version: 'MCS-1',
+  mcs_version: 'MCS-2',
   printer: { profile_id: 'creality-ender-3', custom: null, nozzle: 0.4, bed_clearance: 5 },
   vehicle: { width: 32, length: 75, height: 25, side_clearance: 4 },
   fit: { preset: 'standard', custom: null },
@@ -82,7 +82,27 @@ export const pitchOf = (p: Params): [number, number] => {
   const wall = 2 * (p.wall_thickness as number)
   return [(p.opening_width as number) + wall, (p.opening_height as number) + wall]
 }
-export const isGarage = (t?: Template) => t?.category === 'garage'
+export const roomInTower = (v: Design['vehicle']): Params => {
+  const within = (n: number, min: number, max: number) => Math.min(max, Math.max(min, Math.ceil(n)))
+  return {
+    bay_width: within(v.width + 2 * v.side_clearance, 20, 110),
+    bay_length: within(v.length + 5, 30, 270),
+    clear_height: within(v.height + 10, 18, 140),
+  }
+}
+export const roomIn = (t: Template, v: Design['vehicle'], p: Params) => (t.category === 'tower' ? roomInTower(v) : roomFor(v, p.parking ?? t.parameters.parking.default))
+/** Columns and rows, or bays and levels, for a number of cars. */
+export const layoutFor = (t: Template, cars: number, p: Params): Params => (t.category === 'tower' ? towerFor(cars) : gridFor(cars, pitchOf(p)))
+export const holds = (p: Params) => Number(p.columns ?? p.bays) * Number(p.rows ?? p.levels)
+/** Garages and towers: anything that isn't laid out like a track. */
+export const isBuilding = (t?: Template) => t !== undefined && t.category !== 'track'
+
+/** The separate builders. They share one engine, so all save and print alike. */
+export const BUILDERS: Record<string, { name: string; project: string; text: string }> = {
+  track: { name: 'Track', project: 'My track', text: 'Curves, ramps and bridges to race on' },
+  garage: { name: 'Garage', project: 'My garage', text: 'Store cars on a table or on the wall' },
+  tower: { name: 'Tower', project: 'My tower', text: 'Parking levels that stack' },
+}
 
 /** The setting that raises a whole piece (a bridge calls it "height"). */
 const liftParam = (t: Template) => ('elevation' in t.parameters ? 'elevation' : t.generator === 'bridge' ? 'height' : null)
@@ -98,6 +118,7 @@ interface State {
 
   projectId: string | null
   name: string
+  builder: string // which builder an empty project is in
   design: Design
   savedDesign: Design | null
   savedName: string
@@ -124,7 +145,7 @@ interface State {
   setMany(id: string, params: Params): Promise<string | null>
   expand(id: string, cars: number, where: 'right' | 'top'): Promise<void>
   setPrinted(ids: string[], printed: boolean): void
-  startGarage(templateId: string, cars: number): Promise<void>
+  startBuilding(templateId: string, cars: number): Promise<void>
   turnAround(id: string): Promise<void>
   rotate(id: string, by: number): void
   dragTo(id: string, pose: Pose): void
@@ -212,7 +233,7 @@ export const useStudio = create<State>((set, get) => {
   /** Where the next piece goes: the chosen open end, or the latest one that fits it. */
   function nextEnd(ports: Port[]): WorldPort | null {
     const { design, target, selected } = get()
-    const open = findLinks(design.modules.map(placed)).open.filter((o) => ports.some((p) => MATES[p.type] === o.type) && !(o.type === 'grid_bottom' && o.elevation < 1))
+    const open = findLinks(design.modules.map(placed)).open.filter((o) => ports.some((p) => MATES[p.type] === o.type) && !(o.type.endsWith('_bottom') && o.elevation < 1))
     return (
       open.find((o) => o.piece === target?.piece && o.port === target.port) ??
       open.findLast((o) => o.piece === selected) ??
@@ -221,10 +242,57 @@ export const useStudio = create<State>((set, get) => {
     )
   }
 
+  /** How wide the track is at one end of a piece. */
+  const widthAt = (p: Piece, port: string) => shapeOf(p)?.ports.find((x) => x.id === port)?.width ?? (shapeOf(p)?.params.width as number)
+
+  /** Everything that must follow when the far side of a Width Change gets a new width. */
+  function downstream(id: string, width: number): Piece[] {
+    const { modules } = get().design
+    const { links } = findLinks(modules.map(placed))
+    const seen = new Set([id])
+    const queue = [{ piece: id, port: 'b' }]
+    const out: Piece[] = []
+    while (queue.length) {
+      const at = queue.shift()!
+      const link = links.find((l) => l.some((r) => r.piece === at.piece && r.port === at.port))
+      const to = link?.find((r) => r.piece !== at.piece)
+      if (!to || seen.has(to.piece)) continue
+      seen.add(to.piece)
+      const piece = modules.find((m) => m.id === to.piece)!
+      const changes = 'end_width' in shapeOf(piece)!.params
+      out.push({ ...piece, params: { ...piece.params, [changes && to.port === 'b' ? 'end_width' : 'width']: width } })
+      // The next Width Change takes over from there.
+      if (!changes) queue.push(...shapeOf(piece)!.ports.filter((p) => p.id !== to.port).map((p) => ({ piece: piece.id, port: p.id })))
+    }
+    return out
+  }
+
   /** This piece and everything joined to it. */
   function walkAll(id: string): string[] {
     const { links } = findLinks(get().design.modules.map(placed))
     return [id, ...walk(id, links).map((s) => s.to.piece)]
+  }
+
+  /** New levels on top of a tower. A roof moves up to the new top. */
+  async function addLevels(tower: Piece[], cars: number) {
+    const top = tower.reduce((a, b) => (b.pose.z > a.pose.z ? b : a))
+    const levels = Math.ceil(cars / Number(top.params.bays))
+    if (levels > 12) return get().notify('That is too many for one step. Add them in smaller groups.', 'error')
+    const roofed = top.params.roof === 'covered'
+    report(
+      await edit(async () => {
+        const base = { ...top, params: { ...top.params, roof: 'open' } }
+        const ports = (await buildShape(base)).ports
+        // A roof that was printed can be lifted onto the new levels.
+        const params = { ...top.params, levels, roof: roofed && !top.printed ? 'covered' : 'open' }
+        const added: Piece = { ...top, id: newId(), params, printed: false }
+        const from = (await buildShape(added)).ports[0]
+        added.pose = poseAgainst(from, toWorld({ id: base.id, pose: base.pose, ports }, ports[1]))
+        const pieces = get().design.modules.map((m) => (m.id === top.id ? base : m))
+        return { pieces: [...pieces, added], extra: { selected: added.id, target: null, fitView: get().fitView + 1 } }
+      }),
+    )
+    if (roofed && top.printed) get().notify('Lift the roof you printed onto the new top level.')
   }
 
   /** A piece with new settings, and joined garages that must share some of them. */
@@ -261,7 +329,11 @@ export const useStudio = create<State>((set, get) => {
   async function show(saved: Design, extra: Partial<State>) {
     // Projects from before garages existed don't have these two fields.
     const modules = saved.modules.map((m) => ({ ...m, pose: { ...m.pose, z: m.pose.z ?? 0 }, printed: m.printed ?? false }))
-    const design = { ...saved, modules }
+    // Move older tracks to the current joint, unless some were printed with the old one.
+    const old = saved.mcs_version === 'MCS-1' && modules.some((m) => m.printed && !isBuilding(template(m)))
+    const design: Design = { ...saved, mcs_version: old ? 'MCS-1' : 'MCS-2', modules }
+    const kind = get().templates.find((t) => t.model_id === modules[0]?.template_id)?.category
+    if (kind) extra = { builder: kind, ...extra }
     if (extra.savedDesign === saved) extra = { ...extra, savedDesign: design }
     await Promise.all(design.modules.map(buildShape))
     lastEdit = { key: '', at: 0 }
@@ -275,7 +347,8 @@ export const useStudio = create<State>((set, get) => {
     ready: false,
     loadError: null,
     projectId: null,
-    name: 'My project',
+    name: 'My track',
+    builder: 'track',
     design: emptyDesign(),
     savedDesign: null,
     savedName: '',
@@ -329,7 +402,7 @@ export const useStudio = create<State>((set, get) => {
           const shared: Params = Object.fromEntries(
             Object.entries(t.parameters).flatMap(([k, s]) => (model && s.type === 'number' && s.shared ? [[k, model.params[k]]] : [])),
           )
-          if (isGarage(t)) Object.assign(shared, roomFor(design.vehicle, given.parking ?? t.parameters.parking.default))
+          if (isBuilding(t)) Object.assign(shared, roomIn(t, design.vehicle, given))
           const draft: Piece = {
             id: newId(),
             template_id: t.model_id,
@@ -340,10 +413,26 @@ export const useStudio = create<State>((set, get) => {
           }
           const { ports: kinds } = await buildShape(draft)
           const end = nextEnd(kinds)
-          if (end && isGarage(t)) {
+          if (end && isBuilding(t)) {
             // Match the compartments of the garage it joins.
             const host = design.modules.find((m) => m.id === end.piece)!
             for (const [k, s] of Object.entries(t.parameters)) if (s.type === 'number' && s.linked) draft.params[k] = host.params[k]
+          }
+          if (end && t.category === 'track') {
+            // Take the width of the end it joins; a Width Change must lead to another one.
+            const width = widthAt(design.modules.find((m) => m.id === end.piece)!, end.port)
+            draft.params.width = width
+            const far = t.parameters.end_width
+            if (far?.type === 'number' && !given.end_width) draft.params.end_width = width >= 80 ? 60 : 80
+            // An adjustable piece reaches for the end across the gap.
+            if (templateId === 'TR23') {
+              const { min, max } = t.parameters.length as { min: number; max: number }
+              const gap = straightGap(end, findLinks(design.modules.map(placed)).open.filter((o) => o.piece !== end.piece || o.port !== end.port), min, max)
+              if (gap) {
+                draft.params.length = gap
+                get().notify(`Set to ${gap} mm to close the gap.`)
+              }
+            }
           }
           let piece = { ...draft, params: (await buildShape(draft)).params }
           if (!end && design.modules.length) piece.pose = { ...piece.pose, x: Math.ceil((rightEdge(design.modules) + 40) / 10) * 10 }
@@ -361,7 +450,7 @@ export const useStudio = create<State>((set, get) => {
           return {
             pieces: [...design.modules, piece],
             // Garages are big: bring the new one into view.
-            extra: { selected: piece.id, target: null, ...(first || isGarage(t) ? { fitView: get().fitView + 1 } : {}) },
+            extra: { selected: piece.id, target: null, ...(first || isBuilding(t) ? { fitView: get().fitView + 1 } : {}) },
           }
         }),
       )
@@ -385,13 +474,21 @@ export const useStudio = create<State>((set, get) => {
       edit(async () => {
         const p = get().design.modules.find((m) => m.id === id)
         if (!p) return { pieces: get().design.modules }
-        return { pieces: await reseat(joined(p, { [name]: value }), id) }
+        const follow = name === 'end_width' ? downstream(id, Number(value)) : []
+        return { pieces: await reseat([...joined(p, { [name]: value }), ...follow], id) }
       }, `${id}.${name}`),
 
     setShared: (name, value) =>
       edit(async () => {
-        const all = get().design.modules.filter((p) => name in p.params && !isGarage(template(p)))
-        return { pieces: await reseat(all.map((p) => ({ ...p, params: { ...p.params, [name]: value } })), all[0]?.id ?? '') }
+        const all = get().design.modules.filter((p) => name in p.params && !isBuilding(template(p)))
+        // Beyond a Width Change the track has a width of its own.
+        const before = all[0]?.params[name]
+        const names = name === 'width' ? ['width', 'end_width'] : [name]
+        const changed = all.flatMap((p) => {
+          const hit = names.filter((k) => p.params[k] !== undefined && (name !== 'width' || p.params[k] === before))
+          return hit.length ? [{ ...p, params: { ...p.params, ...Object.fromEntries(hit.map((k) => [k, value])) } }] : []
+        })
+        return { pieces: await reseat(changed, all[0]?.id ?? '') }
       }, `shared.${name}`),
 
     setMany: (id, params) =>
@@ -405,6 +502,8 @@ export const useStudio = create<State>((set, get) => {
       const group = new Set(walkAll(id))
       const { open } = findLinks(modules.map(placed))
       // The outermost free side of these garages, in line with the chosen one if possible.
+      const chosen = modules.find((m) => m.id === id)!
+      if (template(chosen).category === 'tower') return addLevels(modules.filter((m) => group.has(m.id)), cars)
       const sides = open.filter((o) => o.type === `grid_${where}` && group.has(o.piece))
       const end = sides.find((o) => o.piece === id) ?? sides.at(-1)
       if (!end) return get().notify('There is no free side here. Try the other direction.', 'error')
@@ -419,11 +518,12 @@ export const useStudio = create<State>((set, get) => {
     setPrinted: (ids, printed) =>
       void edit(async () => ({ pieces: get().design.modules.map((m) => (ids.includes(m.id) ? { ...m, printed } : m)) })),
 
-    async startGarage(templateId, cars) {
+    async startBuilding(templateId, cars) {
       await get().start('empty')
       const t = get().templates.find((x) => x.model_id === templateId)!
-      const room = roomFor(get().design.vehicle, t.parameters.parking.default)
-      await get().add(templateId, gridFor(cars, pitchOf({ ...room, wall_thickness: t.parameters.wall_thickness.default })))
+      set({ builder: t.category, name: BUILDERS[t.category].project })
+      const defaults = Object.fromEntries(Object.entries(t.parameters).map(([k, s]) => [k, s.default]))
+      await get().add(templateId, layoutFor(t, cars, { ...defaults, ...roomIn(t, get().design.vehicle, {}) }))
       set({ past: [] })
     },
 
@@ -498,7 +598,7 @@ export const useStudio = create<State>((set, get) => {
 
     async start(starterId) {
       const { printer, vehicle, fit } = get().design
-      await show({ ...emptyDesign(), printer, vehicle, fit }, { projectId: null, savedDesign: null, savedName: '', name: 'My project', summary: null })
+      await show({ ...emptyDesign(), printer, vehicle, fit }, { projectId: null, savedDesign: null, savedName: '', name: 'My track', builder: 'track', summary: null })
       for (const [t, params, far] of STARTERS.find((s) => s.id === starterId)!.pieces) await get().add(t, params, far)
       set({ selected: null, past: [], fitView: get().fitView + 1 })
     },
@@ -507,7 +607,7 @@ export const useStudio = create<State>((set, get) => {
 
     async save() {
       const { projectId, design } = get()
-      const name = get().name.trim() || 'My project'
+      const name = get().name.trim() || BUILDERS[get().builder].project
       const p = await api.save(projectId, name, design)
       set({ projectId: p.id, savedDesign: design, savedName: name, name })
       return p.id

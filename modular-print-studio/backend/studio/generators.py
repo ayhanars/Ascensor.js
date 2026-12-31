@@ -8,7 +8,7 @@ Local coordinates: the first connection sits at the origin and travel is +X.
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import manifold3d as m3
@@ -31,6 +31,7 @@ class Port:
     rotation: float  # degrees, pointing out of the module
     elevation: float
     type: str = "track"  # see design.MATES for which types join
+    width: float | None = None  # of the track here, if it changes along the module
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,7 @@ class Module:
     path: Path | None = None
     info: dict = field(default_factory=dict)  # facts used by design checks
     grid: Any = None  # a garage.Grid, for modules made of compartments
+    halves: Callable[[], list[m3.Manifold]] | None = None  # parts that slide, so always print apart
 
 
 # ---------------------------------------------------------------- sections
@@ -107,7 +109,10 @@ def two_ended(path: Path, p: dict, body=None, ends="ab", **kw) -> Module:
 
 
 def pockets_fit_curve(radius: float, angle_rad: float, width: float) -> bool:
-    """Pockets of both ends must not run into each other on the inside."""
+    """Pockets of both ends must not run into each other on the inside.
+
+    Allows for MCS-1, whose pockets sit further out than MCS-2's on wide track.
+    """
     inner = radius - width / 4 - MCS.head_half_width - 1
     return inner * math.tan(min(angle_rad, math.pi * 0.9) / 2) >= MCS.key_half_length + 2
 
@@ -132,6 +137,59 @@ def smoothstep(t: float) -> float:
 
 def straight(p: dict) -> Module:
     return two_ended(Path([(p["length"], 0)], level(deck(p))), p)
+
+
+def width_change(p: dict) -> Module:
+    """A straight whose side walls ease from one width to another."""
+    a, b, length = p["width"] / 2, p["end_width"] / 2, p["length"]
+    # Walls may turn in by about 27 degrees, so cars are guided, not stopped.
+    shortest = math.ceil(3 * abs(b - a))
+    if length < shortest:
+        raise ParameterError("length", f"This change of width must be at least {shortest} mm long.")
+    sections = {}
+    for name, make in (("outer", outer_section), ("channel", channel_section)):
+        # On a straight, x is the distance along the track.
+        sections[name] = lambda f, make=make: make({**p, "width": 2 * (a + (b - a) * smoothstep(f.x / length))})(f)
+    path = Path([(length, 0)], level(deck(p)), flat=False)
+    ports = [replace(port_at(path, 0, "a", "in"), width=2 * a), replace(port_at(path, length, "b", "out"), width=2 * b)]
+    return Module(p, ports, length, track_body(path, p, sections["outer"], sections["channel"]), path=path, info={"narrowest": 2 * min(a, b)})
+
+
+TRAVEL = 15.0  # how far the adjustable straight slides either way
+FINGER = 40.0  # leaves 10 mm of overlap when fully pulled out
+FINGER_WIDTH = 2.8  # at most, with its gaps: narrower than a wheel, so wheels never drop between them
+SLIDE_GAP = 0.2  # per side
+
+
+def adjustable(p: dict) -> Module:
+    """Two halves whose floors interlock like combs and slide along each other.
+
+    Fingers are as deep as the floor, so both halves print flat, and cars roll
+    over the gap on them. The outer fingers carry the side walls.
+    """
+    length, half = p["length"], p["width"] / 2 + p["wall_thickness"]
+    root = (length - FINGER - TRAVEL) / 2
+    edge = max(FINGER_WIDTH, p["wall_thickness"] + SLIDE_GAP)
+    inner = math.ceil(2 * (half - edge) / FINGER_WIDTH - 1e-9)
+    inner += 1 - inner % 2  # odd, so that one half has both walls
+    lane = 2 * (half - edge) / inner
+    sides = [-half - 1, *(-half + edge + i * lane for i in range(inner + 1)), half + 1]
+    lanes = inner + 2
+    path = Path([(length, 0)], level(deck(p)))
+    plain = track_body(path, p)(0, length)
+
+    def part(x0: float, x1: float, fingers: range, tip: float) -> m3.Manifold:
+        box = lambda a, b, y0, y1: m3.Manifold.cube((b - a, y1 - y0, 100)).translate((a, y0, -1))
+        keep = [box(x0, x1, -half - 1, half + 1)]
+        for i in fingers:
+            keep.append(box(min(x0, tip), max(x1, tip), sides[i] + SLIDE_GAP, sides[i + 1] - SLIDE_GAP))
+        return plain ^ m3.Manifold.batch_boolean(keep, m3.OpType.Add)
+
+    def halves() -> list[m3.Manifold]:
+        return [part(0, root, range(0, lanes, 2), root + FINGER), part(length - root, length, range(1, lanes, 2), length - root - FINGER)]
+
+    whole = lambda *_: m3.Manifold.batch_boolean(halves(), m3.OpType.Add)
+    return two_ended(path, p, whole, split="nowhere", halves=halves)
 
 
 def curve(p: dict) -> Module:
@@ -356,6 +414,8 @@ def crossroad(p: dict) -> Module:
 
 GENERATORS: dict[str, Callable[[dict], Module]] = {
     "straight": straight,
+    "width_change": width_change,
+    "adjustable": adjustable,
     "curve": curve,
     "s_curve": s_curve,
     "chicane": chicane,
