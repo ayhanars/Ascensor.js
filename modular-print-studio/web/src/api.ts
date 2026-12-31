@@ -1,12 +1,7 @@
+import { ApiError } from './errors'
 import type { Design, ExportJob, Params, Port, Printer, ProjectInfo, Summary, Template } from './types'
 
-export class ApiError extends Error {
-  field?: string
-  constructor(message: string, field?: string) {
-    super(message)
-    this.field = field
-  }
-}
+export { ApiError }
 
 // Stands in for an account: projects on the server belong to this random key.
 function workspaceKey(): string {
@@ -48,7 +43,23 @@ export interface BuildResponse {
 }
 export type ProjectFull = ProjectInfo & { design: Design }
 
-export const api = {
+export interface Api {
+  templates(): Promise<Template[]>
+  printers(): Promise<Printer[]>
+  fitPresets(): Promise<Record<string, number>>
+  build(templateId: string, templateVersion: string, params: Params): Promise<BuildResponse>
+  validate(design: Design): Promise<Summary>
+  projects(): Promise<ProjectInfo[]>
+  project(id: string): Promise<ProjectFull>
+  save(id: string | null, name: string, design: Design): Promise<ProjectFull>
+  duplicate(id: string): Promise<ProjectFull>
+  remove(id: string): Promise<unknown>
+  startExport(id: string): Promise<ExportJob>
+  exportStatus(id: string): Promise<ExportJob>
+  download(path: string, filename: string): Promise<void>
+}
+
+export const api: Api = {
   templates: () => json<Template[]>('/templates'),
   printers: () => json<Printer[]>('/printers'),
   fitPresets: () => json<Record<string, number>>('/fit-presets'),

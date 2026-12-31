@@ -3,6 +3,7 @@ import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.j
 import { create } from 'zustand'
 import { api, ApiError } from './api'
 import { findLinks, normalise, poseAgainst, snap, toWorld, walk, type Placed, type PortRef, type WorldPort } from './layout'
+import { storage } from './storage'
 import type { Design, Params, Piece, Port, Pose, Printer, ProjectInfo, Summary, Template, Value } from './types'
 
 export interface Built {
@@ -246,7 +247,7 @@ export const useStudio = create<State>((set, get) => {
         const [templates, printers, fitPresets] = await Promise.all([api.templates(), api.printers(), api.fitPresets()])
         set({ templates, printers, fitPresets })
         try {
-          const draft = JSON.parse(localStorage.getItem(DRAFT) ?? 'null')
+          const draft = JSON.parse(storage.get(DRAFT) ?? 'null')
           if (draft?.design?.schema_version === 1) {
             await show(draft.design, { name: draft.name, projectId: draft.projectId })
             const { projectId } = get()
@@ -448,7 +449,7 @@ export type { ProjectInfo }
 let timer: ReturnType<typeof setTimeout> | undefined
 useStudio.subscribe((s, before) => {
   if (!s.ready || (s.design === before.design && s.name === before.name && s.projectId === before.projectId && before.ready)) return
-  localStorage.setItem(DRAFT, JSON.stringify({ design: s.design, name: s.name, projectId: s.projectId }))
+  storage.set(DRAFT, JSON.stringify({ design: s.design, name: s.name, projectId: s.projectId }))
   if (s.design === before.design && before.ready) return
   clearTimeout(timer)
   if (!s.design.modules.length) {

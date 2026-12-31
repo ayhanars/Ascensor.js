@@ -1,23 +1,44 @@
-import { useEffect, useState } from 'react'
+import { createElement, useEffect, useState } from 'react'
 import { Dialog, ExportDialog, PrinterPicker, ProjectsDialog, StartDialog } from './dialogs'
 import { Issues, Library, Settings } from './panels'
 import { Scene } from './Scene'
+import { storage } from './storage'
 import { isDirty, useStudio } from './store'
 
 type Open = 'start' | 'projects' | 'export' | 'printer' | null
 
+// The hosted page edition (see vite.config.ts) sits inside a viewer that owns
+// the theme and provides the share and comment controls.
+const HOSTED = import.meta.env.MODE === 'page'
+const systemDark = matchMedia('(prefers-color-scheme: dark)')
+function hostTheme(): boolean {
+  const set = document.documentElement.dataset.theme
+  return set ? set === 'dark' : systemDark.matches
+}
+
 function useTheme(): [boolean, () => void] {
   const [dark, setDark] = useState(() => {
-    const saved = localStorage.getItem('mps.theme')
-    return saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+    const saved = HOSTED ? null : storage.get('mps.theme')
+    return saved ? saved === 'dark' : hostTheme()
   })
   useEffect(() => {
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+    document.documentElement.dataset.look = dark ? 'dark' : 'light'
   }, [dark])
+  useEffect(() => {
+    if (!HOSTED) return
+    const follow = () => setDark(hostTheme())
+    const watcher = new MutationObserver(follow)
+    watcher.observe(document.documentElement, { attributeFilter: ['data-theme'] })
+    systemDark.addEventListener('change', follow)
+    return () => {
+      watcher.disconnect()
+      systemDark.removeEventListener('change', follow)
+    }
+  }, [])
   return [
     dark,
     () => {
-      localStorage.setItem('mps.theme', dark ? 'light' : 'dark')
+      storage.set('mps.theme', dark ? 'light' : 'dark')
       setDark(!dark)
     },
   ]
@@ -93,9 +114,10 @@ export function App() {
   const [dialog, setDialog] = useState<Open>(null)
   const [tab, setTab] = useState<'view' | 'library' | 'settings'>('view')
   const [saving, setSaving] = useState(false)
+  const [leaving, setLeaving] = useState<Open>(null)
   const [dark, toggleTheme] = useTheme()
   const [welcomed, setWelcomed] = useState(false)
-  useShortcuts(dialog === null)
+  useShortcuts(dialog === null && leaving === null)
 
   useEffect(() => void useStudio.getState().load(), [])
   useEffect(() => {
@@ -135,8 +157,8 @@ export function App() {
   }
   const leave = (next: Open) => {
     // Starting or opening another track replaces this one.
-    if (dirty && !confirm('This track has unsaved changes. Continue without saving?')) return
-    setDialog(next)
+    if (dirty) setLeaving(next)
+    else setDialog(next)
   }
 
   return (
@@ -154,12 +176,13 @@ export function App() {
         <div className="group">
           <button onClick={() => leave('projects')}>Projects</button>
           <button onClick={() => setDialog('printer')} title="Change printer">{printer}</button>
-          <button onClick={toggleTheme}>{dark ? 'Light' : 'Dark'}</button>
+          {!HOSTED && <button onClick={toggleTheme}>{dark ? 'Light' : 'Dark'}</button>}
         </div>
         <div className="group end">
           <button onClick={() => void onSave()} disabled={saving || empty || !dirty}>Save</button>
           <button className="primary" disabled={empty} onClick={() => setDialog('export')}>Download</button>
         </div>
+        {HOSTED && <div className="host">{['claude-people', 'claude-comment', 'claude-share'].map((tag) => createElement(tag, { key: tag }))}</div>}
       </header>
 
       <aside className="left"><Library onAdded={() => setTab('view')} /></aside>
@@ -180,6 +203,15 @@ export function App() {
       </nav>
 
       <Notice />
+      {leaving && (
+        <Dialog title="Unsaved changes" onClose={() => setLeaving(null)}>
+          <p>If you open or start another track, your latest changes to this one will be lost.</p>
+          <div className="actions">
+            <button className="primary" onClick={() => setLeaving(null)}>Keep editing</button>
+            <button onClick={() => { setDialog(leaving); setLeaving(null) }}>Continue without saving</button>
+          </div>
+        </Dialog>
+      )}
       {dialog === 'start' && <StartDialog canCancel onClose={() => setDialog(null)} />}
       {dialog === 'projects' && <ProjectsDialog onClose={() => setDialog(null)} onNew={() => setDialog('start')} />}
       {dialog === 'export' && <ExportDialog onClose={() => setDialog(null)} />}

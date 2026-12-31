@@ -13,7 +13,7 @@
   color-scheme: light;
   font: 400 15px/1.45 Barlow, system-ui, sans-serif;
 }
-[data-theme='dark'] {
+[data-look='dark'] {
   --paper: #0f141b;
   --panel: #1a212b;
   --sunk: #252e3a;
@@ -52,6 +52,8 @@ button.icon { background: none; padding: 0; width: 36px; }
 .saved { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .group { display: flex; gap: 6px; }
 .group.end { margin-left: auto; }
+.host { display: flex; align-items: center; gap: 4px; }
+.host:not(:has(> :not([hidden]))) { display: none; }
 
 .left { grid-area: left; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 16px 12px; }
 .library section + section { margin-top: 20px; }
@@ -144,6 +146,8 @@ th, td { padding: 6px 8px 6px 0; border-bottom: 1px solid var(--line); }
   .group.end { margin-left: 0; }
   .group { flex: 1 1 auto; }
   .group button { flex: 1; overflow: hidden; text-overflow: ellipsis; padding: 7px 8px; }
+  .group.end { flex-shrink: 0; }
+  .group.end button { flex: 1 0 auto; }
   .left, .right { grid-area: stage; border: 0; z-index: 2; display: none; }
   [data-tab='library'] .left, [data-tab='settings'] .right { display: block; }
   .tabs { grid-area: tabs; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--panel); border-top: 1px solid var(--line); padding: 6px; gap: 6px; }
