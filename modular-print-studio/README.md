@@ -1,6 +1,6 @@
 # Modular Print Studio
 
-Design modular 1:64 car tracks, garages and wall organizers in the browser and download
+Design modular 1:64 car tracks, garages, wall organizers and parking towers in the browser and download
 print-ready files, with no CAD knowledge needed. A standalone app; it shares no code with the rest of this
 repository.
 
@@ -56,6 +56,9 @@ designer.
 | Projects | Save, open, rename, duplicate, delete. No version history. |
 | Accounts, plans and payments, analytics | Not started. Projects belong to a random key in the browser. |
 | Smart Garage | First version: 6 templates, sized from the number of cars and their size, open / window / closed lift-off fronts, table or wall, Expand Garage, printed parts left out of later downloads. |
+| Towers | First version: Parking Tower and Slim Tower. Open levels that stack on pegs, no keys. No ramps or lift between levels. |
+| Builders | Track, Garage and Tower are separate builders: each project belongs to one and shows only its pieces. Older mixed projects still open. |
+| Scale car | A blueprint of the user's car, at the size under "Your cars". Drawn only, never exported. |
 | Smart Garage, still missing | Sliding and hinged doors, drawers, printed text labels. |
 | Parking, Display, Storage, Accessories, City, Custom builder | Not started (V2 / V3 in the PRD extension). Wall Display covers a small part of Display. |
 | Free / premium templates | Every template has a `tier`, shown in the library. All are free; nothing is charged or enforced. |
@@ -86,6 +89,9 @@ template JSON + settings -> generator -> path + section -> sweep -> solid
   is split, and has a key pocket in the middle of every outer edge of its back. That is
   why parts printed later fit those printed before. On a wall, the screws carry the
   weight and the wall holds the keys in.
+- `backend/studio/tower.py`: levels with a post on every bay line. Pegs drop into sockets
+  under the next level, and the posts carry the weight.
+- `web/src/Car.tsx`: the blueprint car and where it stands.
 - `backend/studio/design.py`: splitting, connections, overlaps, car and printer checks.
   Oversized modules are rebuilt as shorter pieces with real connectors, not sliced.
 - `backend/studio/export.py`, `guide.py`, `jobs.py`: files, assembly guide, export jobs.

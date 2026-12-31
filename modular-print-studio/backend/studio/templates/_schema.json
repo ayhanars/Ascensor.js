@@ -7,7 +7,7 @@
   "properties": {
     "model_id": { "type": "string", "pattern": "^[A-Z]{2}[0-9]{2}$" },
     "name": { "type": "string" },
-    "category": { "enum": ["track", "garage"] },
+    "category": { "enum": ["track", "garage", "tower"] },
     "tier": { "enum": ["free", "premium"] },
     "icon": {
       "type": "object",

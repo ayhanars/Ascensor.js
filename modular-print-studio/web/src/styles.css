@@ -80,7 +80,7 @@ button.icon { background: none; padding: 0; width: 36px; }
 .issues b { margin-right: 6px; color: var(--note); }
 .issues .error b { color: var(--bad); }
 .issues .error { color: inherit; font-size: inherit; }
-.stage-tools { position: absolute; right: 12px; bottom: 12px; }
+.stage-tools { display: flex; gap: 6px; position: absolute; right: 12px; bottom: 12px; }
 .stage-tools button { background: var(--panel); border-color: var(--line); }
 .hint { position: absolute; left: 14px; bottom: 18px; color: var(--muted); font-size: 14px; pointer-events: none; max-width: calc(100% - 130px); }
 
@@ -134,6 +134,8 @@ dialog > button { justify-self: start; }
 .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; align-items: end; }
 .starters { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: -4px; }
 .starters button { display: grid; gap: 2px; text-align: left; white-space: normal; padding: 14px; align-content: start; font-weight: 400; }
+.builders { margin: 0; }
+.builders button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .starters b { font: 600 20px/1.2 'Barlow Condensed', sans-serif; }
 .starters span { color: var(--muted); font-size: 14px; }
 .projects { display: grid; }

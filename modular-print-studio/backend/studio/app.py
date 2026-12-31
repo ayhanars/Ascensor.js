@@ -119,7 +119,9 @@ class ProjectIn(BaseModel):
 
 
 def project_out(p: Project, full: bool = True) -> dict:
-    out = {"id": p.id, "name": p.name, "created_at": p.created_at, "updated_at": p.updated_at, "module_count": len(p.design["modules"])}
+    first = p.design["modules"][:1]
+    t = first and templates.get(first[0]["template_id"])
+    out = {"category": t["category"] if t else None, "id": p.id, "name": p.name, "created_at": p.created_at, "updated_at": p.updated_at, "module_count": len(p.design["modules"])}
     return {**out, "design": p.design} if full else out
 
 

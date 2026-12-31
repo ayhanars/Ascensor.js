@@ -1,0 +1,85 @@
+{
+  "model_id": "PT02",
+  "name": "Slim Tower",
+  "category": "tower",
+  "tier": "free",
+  "icon": {
+    "path": "M12 6H28M14 6V34M26 6V34M12 13H28M12 20H28M12 27H28M12 34H28",
+    "filled": false
+  },
+  "version": "1.0",
+  "group": "Towers",
+  "description": "One car per level, for a narrow spot.",
+  "generator": "parking_tower",
+  "connection_standard": "MCS-1",
+  "parameters": {
+    "bays": {
+      "type": "number",
+      "label": "Cars per level",
+      "default": 1,
+      "min": 1,
+      "max": 5,
+      "step": 1,
+      "unit": "count",
+      "linked": true
+    },
+    "levels": {
+      "type": "number",
+      "label": "Levels",
+      "default": 4,
+      "min": 1,
+      "max": 12,
+      "step": 1,
+      "unit": "count"
+    },
+    "roof": {
+      "type": "choice",
+      "label": "Roof",
+      "default": "covered",
+      "options": [
+        "open",
+        "covered"
+      ]
+    },
+    "bay_width": {
+      "type": "number",
+      "label": "Bay width",
+      "default": 40,
+      "min": 20,
+      "max": 110,
+      "step": 1,
+      "unit": "mm",
+      "linked": true,
+      "advanced": true
+    },
+    "bay_length": {
+      "type": "number",
+      "label": "Bay length",
+      "default": 80,
+      "min": 30,
+      "max": 270,
+      "step": 1,
+      "unit": "mm",
+      "linked": true,
+      "advanced": true
+    },
+    "clear_height": {
+      "type": "number",
+      "label": "Height inside",
+      "default": 35,
+      "min": 18,
+      "max": 140,
+      "step": 1,
+      "unit": "mm",
+      "advanced": true
+    }
+  },
+  "connections": {
+    "bottom": "tower_peg_1",
+    "top": "tower_peg_1"
+  },
+  "export_formats": [
+    "stl",
+    "3mf"
+  ]
+}

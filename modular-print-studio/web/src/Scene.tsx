@@ -3,9 +3,10 @@ import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { Box3, PerspectiveCamera, Plane, Vector3, type BufferGeometry } from 'three'
 import type { OrbitControls as Controls } from 'three-stdlib'
+import { BlueprintCar, carSpots, type Spot } from './Car'
 import { findLinks, toWorld } from './layout'
 import { placed, shapeOf, useStudio } from './store'
-import type { Piece, Pose } from './types'
+import type { Design, Piece, Pose, Template } from './types'
 
 export const GROUP_COLORS: Record<string, string> = {
   Straights: '#ff8a3d',
@@ -14,6 +15,7 @@ export const GROUP_COLORS: Record<string, string> = {
   Structures: '#2fbf8f',
   Junctions: '#c07bff',
   Garages: '#5f8bff',
+  Towers: '#18b0a4',
 }
 const DECK = 4 // floor thickness: driving surface = elevation + this
 
@@ -91,12 +93,12 @@ function OpenEnds() {
   const open = useMemo(() => findLinks(design.modules.map(placed)).open, [design])
   if (dragging) return null
   return open.map((o) => {
-    if (o.type === 'grid_bottom' && o.elevation < 1) return null // on the ground
+    if (o.type.endsWith('_bottom') && o.elevation < 1) return null // on the ground
     const active = target?.piece === o.piece && target.port === o.port
     const out = 16
     const spot: [number, number, number] =
-      o.type === 'grid_top' || o.type === 'grid_bottom'
-        ? [o.x + 20 * Math.sin(o.rotation * RAD), o.y - 20 * Math.cos(o.rotation * RAD), o.elevation + (o.type === 'grid_top' ? out : -out)]
+      o.type.endsWith('_top') || o.type.endsWith('_bottom')
+        ? [o.x + 20 * Math.sin(o.rotation * RAD), o.y - 20 * Math.cos(o.rotation * RAD), o.elevation + (o.type.endsWith('_top') ? out : -out)]
         : [o.x + out * Math.cos(o.rotation * RAD), o.y + out * Math.sin(o.rotation * RAD), o.elevation + (o.type === 'track' ? DECK + 6 : 20)]
     return (
       <mesh
@@ -138,13 +140,44 @@ function BadJoints() {
   ))
 }
 
-function FitView() {
+/** Where the person's car is drawn to show the scale: see Car.tsx. */
+function parkCar(modules: Piece[], templates: Template[], car: Design['vehicle']): { piece: Piece | null; spots: Spot[] } {
+  for (const piece of modules) {
+    const t = templates.find((x) => x.model_id === piece.template_id)
+    const box = shapeOf(piece)?.geometry
+    if (!t || !box) continue
+    if (!box.boundingBox) box.computeBoundingBox()
+    const spots = carSpots(piece, t, car, box.boundingBox!.max.x)
+    if (spots.length) return { piece, spots }
+  }
+  // No straight piece to stand on: park beside the track.
+  const y = modules.length ? Math.min(...modules.map((m) => m.pose.y)) - 100 : 0
+  return { piece: null, spots: [{ x: 0, y, z: 0, rotation: 0 }] }
+}
+
+function ScaleCar({ dark }: { dark: boolean }) {
+  const modules = useStudio((s) => s.design.modules)
+  const car = useStudio((s) => s.design.vehicle)
+  const templates = useStudio((s) => s.templates)
+  const drag = useStudio((s) => s.drag)
+  const host = useMemo(() => parkCar(modules, templates, car), [modules, car, templates])
+  const pose = host.piece && (drag?.id === host.piece.id ? drag.pose : host.piece.pose)
+  return (
+    <group position={pose ? [pose.x, pose.y, pose.z] : [0, 0, 0]} rotation={[0, 0, (pose?.rotation ?? 0) * RAD]}>
+      {host.spots.map((at, i) => (
+        <BlueprintCar key={i} car={car} at={at} dark={dark} label={i === host.spots.length - 1} />
+      ))}
+    </group>
+  )
+}
+
+function FitView({ car }: { car: boolean }) {
   const signal = useStudio((s) => s.fitView)
   const { camera, controls, invalidate, size } = useThree()
   useEffect(() => {
     const { templates, design } = useStudio.getState()
-    // Look at garages from the front, at tracks from above.
-    const upright = design.modules.length > 0 && design.modules.every((m) => templates.find((t) => t.model_id === m.template_id)?.category === 'garage')
+    // Look at garages and towers from the front, at tracks from above.
+    const upright = design.modules.length > 0 && design.modules.every((m) => templates.find((t) => t.model_id === m.template_id)?.category !== 'track')
     const box = new Box3()
     for (const m of design.modules) {
       const shape = shapeOf(m)
@@ -157,6 +190,15 @@ function FitView() {
           const w = toWorld(placed(m), { id: '', x, y, rotation: 0, elevation: 0, type: '' })
           box.expandByPoint(new Vector3(w.x, m.pose.z, -w.y)).expandByPoint(new Vector3(w.x, max.z + m.pose.z, -w.y))
         }
+    }
+    if (car && !box.isEmpty()) {
+      const { piece, spots } = parkCar(design.modules, templates, design.vehicle)
+      const pose = piece?.pose ?? { x: 0, y: 0, z: 0, rotation: 0 }
+      const r = design.vehicle.length / 2
+      for (const at of spots) {
+        const w = toWorld({ id: '', pose, ports: [] }, { id: '', ...at, elevation: 0, type: '' })
+        box.expandByPoint(new Vector3(w.x - r, pose.z, -w.y - r)).expandByPoint(new Vector3(w.x + r, pose.z, -w.y + r))
+      }
     }
     if (box.isEmpty()) box.set(new Vector3(-150, 0, -120), new Vector3(150, 40, 120))
     const c = controls as unknown as Controls | null
@@ -176,7 +218,7 @@ function FitView() {
   return null
 }
 
-export function Scene({ dark }: { dark: boolean }) {
+export function Scene({ dark, car }: { dark: boolean; car: boolean }) {
   const modules = useStudio((s) => s.design.modules)
   const templates = useStudio((s) => s.templates)
   const summary = useStudio((s) => s.summary)
@@ -231,9 +273,10 @@ export function Scene({ dark }: { dark: boolean }) {
         })}
         <OpenEnds />
         <BadJoints />
+        {car && <ScaleCar dark={dark} />}
       </group>
       <OrbitControls makeDefault maxPolarAngle={Math.PI / 2 - 0.03} minDistance={80} maxDistance={8000} />
-      <FitView />
+      <FitView car={car} />
     </Canvas>
   )
 }

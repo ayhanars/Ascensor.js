@@ -104,6 +104,7 @@ export interface Summary {
 }
 
 export interface ProjectInfo {
+  category: string | null
   id: string
   name: string
   updated_at: string

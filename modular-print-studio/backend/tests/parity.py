@@ -78,6 +78,16 @@ def _designs():
             {"id": "t", "template_id": "TR01", "pose": {"x": 0, "y": -200}},
         ],
     }  # fmt: skip
+    top = {"bays": 3, "levels": 2, "clear_height": 50, "roof": "covered"}
+    yield {
+        "modules": [
+            {"id": "a", "template_id": "PT01", "params": {"roof": "open"}, "printed": True},
+            {"id": "b", "template_id": "PT01", "params": top, "pose": {"z": 195}},
+            {"id": "c", "template_id": "PT02", "params": {"levels": 11}, "pose": {"x": 400}},
+            {"id": "d", "template_id": "PT01", "params": {"roof": "open", "bays": 5}, "pose": {"x": 800}},
+            {"id": "e", "template_id": "PT02", "params": {"bay_length": 50}, "pose": {"x": 800, "z": 195}},
+        ],
+    }  # fmt: skip
     yield {
         "modules": [
             {"id": "a", "template_id": "SG04"},

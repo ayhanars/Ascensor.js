@@ -4,6 +4,7 @@
 import { ApiError } from '../errors'
 import type { Design } from '../types'
 import type { Info, Module, P } from './generators'
+import { g } from './generators'
 import { cube, cylinder, extrude, K, outline, own, union, type Solid, type Vec2 } from './kernel'
 import { MCS, pocket } from './mcs'
 
@@ -22,17 +23,27 @@ export type Side = 'left' | 'right' | 'top' | 'bottom'
 export type Edge = [side: Side, x: number, z: number]
 type Rect = [number, number, number, number]
 export interface Block {
-  role: '' | 'cover'
-  columns: number
-  rows: number
+  role: '' | 'cover' | 'roof'
+  note: string
   flat: Solid
   solid: Solid
   turn: number
-  rect: Rect
+  rect?: Rect
   edges: Edge[]
 }
+/** What the design checks need from a garage or a tower. */
+export interface Structure {
+  readonly byDesign: boolean // always several parts, whatever the printer
+  readonly extent: Vec2 // width and height, from the front
+  readonly height: number // on the print bed
+  readonly capacity: number
+  outerEdges(): Edge[]
+  split(bed: number[], clearance: number): Block[] | null
+  tooSmallFor(v: Design['vehicle']): string | null
+  tipsOver?(top: number): boolean
+}
 
-function rectangleTurn(w: number, h: number, bed: number[]): number | null {
+export function rectangleTurn(w: number, h: number, bed: number[]): number | null {
   for (let deg = 0; deg < 180; deg += 3) {
     const c = Math.abs(Math.cos(deg * RAD))
     const s = Math.abs(Math.sin(deg * RAD))
@@ -43,21 +54,29 @@ function rectangleTurn(w: number, h: number, bed: number[]): number | null {
 const shares = (total: number, parts: number) => Array.from({ length: parts }, (_, i) => Math.floor(total / parts) + (i < total % parts ? 1 : 0))
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0)
 
-export class Grid {
+export class Grid implements Structure {
+  readonly byDesign = false
+  readonly extent: Vec2
+  readonly capacity: number
   readonly pitch: Vec2
   readonly height: number
   constructor(
     readonly columns: number,
     readonly rows: number,
-    opening: Vec2,
+    readonly opening: Vec2,
     readonly depth: number,
     readonly wall: number,
     readonly cover: string,
     readonly screws: boolean,
+    readonly sideOn = false,
   ) {
     this.pitch = [opening[0] + 2 * wall, opening[1] + 2 * wall]
     this.height = BASE + depth
+    this.capacity = columns * rows
+    this.extent = [columns * this.pitch[0], rows * this.pitch[1]]
   }
+
+  outerEdges = () => this.edges(this.columns, this.rows)
 
   private cavity(c: number, r: number, columns: number, rows: number): Rect {
     const [pw, ph] = this.pitch
@@ -162,17 +181,24 @@ export class Grid {
         const z = sum(heights.slice(0, j)) * ph
         const rect: Rect = [x, z, x + columns * pw, z + rows * ph]
         const edges = this.edges(columns, rows).map(([side, ex, ez]): Edge => [side, x + ex, z + ez])
-        out.push({ role: '', columns, rows, flat, solid: this.stand(flat).translate([x, 0, z]), turn, rect, edges })
-        if (lid) out.push({ role: 'cover', columns, rows, flat: lid, solid: this.close(lid, columns).translate([x, 0, z]), turn, rect, edges: [] })
+        out.push({ role: '', note: `, ${columns} × ${rows}`, flat, solid: this.stand(flat).translate([x, 0, z]), turn, rect, edges })
+        if (lid) out.push({ role: 'cover', note: ` cover, ${columns} × ${rows}`, flat: lid, solid: this.close(lid, columns).translate([x, 0, z]), turn, edges: [] })
       }),
     )
     return out
   }
+
+  tooSmallFor(v: Design['vehicle']): string | null {
+    const [across, along] = this.sideOn ? [v.length, v.width] : [v.width, v.length]
+    const [w, h, d] = [across + 1, v.height + LIP + 1, along + LIP_BACK + 1]
+    if (this.opening[0] >= w && this.opening[1] >= h && this.depth >= d) return null
+    return `Openings need to be at least ${g(w)} × ${g(h)} mm and ${g(d)} mm deep.`
+  }
 }
 
 export function storageGrid(p: P): Module {
-  const { cover, mount } = p as unknown as { cover: string; mount: string }
-  const grid = new Grid(p.columns, p.rows, [p.opening_width, p.opening_height], p.depth, p.wall_thickness, cover, mount === 'wall')
+  const { cover, mount, parking } = p as unknown as Record<'cover' | 'mount' | 'parking', string>
+  const grid = new Grid(p.columns, p.rows, [p.opening_width, p.opening_height], p.depth, p.wall_thickness, cover, mount === 'wall', parking === 'side-on')
   const [pw, ph] = grid.pitch
   const room = 2 * POCKET_REACH + SCREW_HEAD + 0.2
   if (grid.screws && ph < room)
@@ -189,9 +215,4 @@ export function storageGrid(p: P): Module {
     info,
     grid,
   }
-}
-
-export function carSpace(p: P, v: Design['vehicle']): [width: number, height: number, depth: number] {
-  const [across, along] = (p as unknown as { parking: string }).parking === 'nose-in' ? [v.width, v.length] : [v.length, v.width]
-  return [across + 1, v.height + LIP + 1, along + LIP_BACK + 1]
 }

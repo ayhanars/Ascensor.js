@@ -113,6 +113,7 @@ export function App() {
   })
   const [dialog, setDialog] = useState<Open>(null)
   const [tab, setTab] = useState<'view' | 'library' | 'settings'>('view')
+  const [car, setCar] = useState(storage.get('mps.car') !== 'off')
   const [saving, setSaving] = useState(false)
   const [leaving, setLeaving] = useState<Open>(null)
   const [dark, toggleTheme] = useTheme()
@@ -187,9 +188,10 @@ export function App() {
 
       <aside className="left"><Library onAdded={() => setTab('view')} /></aside>
       <main className="stage">
-        <Scene dark={dark} />
+        <Scene dark={dark} car={car} />
         <Status />
         <div className="stage-tools">
+          {!empty && <button aria-pressed={car} onClick={() => { storage.set('mps.car', car ? 'off' : 'on'); setCar(!car) }}>{car ? 'Hide car' : 'Show car'}</button>}
           <button onClick={() => useStudio.setState((s) => ({ fitView: s.fitView + 1 }))}>Fit view</button>
         </div>
         {!empty && <p className="hint">New pieces attach at the white dot you click. Drag a piece to move it.</p>}

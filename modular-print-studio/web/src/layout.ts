@@ -28,6 +28,8 @@ export const MATES: Record<string, string> = {
   grid_right: 'grid_left',
   grid_top: 'grid_bottom',
   grid_bottom: 'grid_top',
+  tower_top: 'tower_bottom',
+  tower_bottom: 'tower_top',
 }
 
 const RAD = Math.PI / 180
@@ -132,4 +134,10 @@ export function gridFor(cars: number, pitch: [number, number]): { columns: numbe
     if (score < best.score) best = { columns, rows, score }
   }
   return { columns: best.columns, rows: best.rows }
+}
+
+/** Bays and levels for a number of cars: wide enough to stand well, and to print. */
+export function towerFor(cars: number): { bays: number; levels: number } {
+  const bays = [1, 2, 3].find((n) => Math.ceil(cars / n) <= 5) ?? [3, 4, 5].find((n) => Math.ceil(cars / n) <= 12) ?? 5
+  return { bays, levels: Math.min(12, Math.max(1, Math.ceil(cars / bays))) }
 }

@@ -4,7 +4,7 @@
 
 import wasmUrl from 'manifold-3d/manifold.wasm?url'
 import type { Api } from './api'
-import { build, compile, PRINTERS, resolve, summarise, TEMPLATES, trimCaches } from './engine/design'
+import { build, categoryOf, compile, PRINTERS, resolve, summarise, TEMPLATES, trimCaches } from './engine/design'
 import { fitTest, packageDesign } from './engine/export'
 import { loadKernel, scoped } from './engine/kernel'
 import { FIT_PRESETS } from './engine/mcs'
@@ -67,7 +67,7 @@ function writeLocal(rows: Record<string, Row>) {
   if (!storage.set(LOCAL, JSON.stringify(rows))) throw new ApiError("This browser won't let the page save. You can still download your files.")
 }
 
-const info = (id: string, r: Row): ProjectInfo => ({ id, name: r.name, updated_at: r.updated_at, module_count: r.module_count })
+const info = (id: string, r: Row): ProjectInfo => ({ id, category: categoryOf((JSON.parse(r.design) as Design).modules[0]) ?? null, name: r.name, updated_at: r.updated_at, module_count: r.module_count })
 const full = (id: string, r: Row) => ({ ...info(id, r), design: JSON.parse(r.design) as Design })
 const unreachable = () => new ApiError("Can't reach your saved projects right now. Try again in a moment.")
 

@@ -10,6 +10,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
+from . import templates
 from .design import Design, Result
 
 FONTS = Path(reportlab.__file__).parent / "fonts"
@@ -79,6 +80,24 @@ GRID_STEPS = [
     "Fix every part with its own 4 mm countersunk screws and plugs that suit your wall.",
 ]
 
+TOWER_STEPS = [
+    "Put the first level on a flat, steady surface, pegs up.",
+    "Lower the next level onto the pegs until its posts touch. No glue is needed.",
+    "Continue level by level. The roof goes on last.",
+]
+
+
+def _stack_page(c: canvas.Canvas) -> None:
+    y = _heading(c, "How towers stack", "Levels lift off again, so you can add more later.")
+    for i, text in enumerate(TOWER_STEPS, 1):
+        c.setFillColor(INK)
+        c.setFont("GuideBold", 11)
+        c.drawString(MARGIN, y, f"{i}.")
+        c.setFont("Guide", 10)
+        c.drawString(MARGIN + 20, y, text)
+        y -= 20
+    c.showPage()
+
 
 def _joint_page(c: canvas.Canvas, title: str, steps: list[str]) -> None:
     y = _heading(c, title, "The same connector key is used everywhere.")
@@ -127,7 +146,7 @@ def _number(part: int) -> str:
 
 
 def _front_page(c: canvas.Canvas, result: Result, wall: tuple) -> None:
-    top = _heading(c, "Garage from the front", "Numbers match the parts list. An orange dot marks a key at the back.")
+    top = _heading(c, "View from the front", "Numbers match the parts list. An orange dot marks a key at the back.")
     fronts = [(p.part, *p.front[1:]) for p in result.placed if p.front and p.front[0] == wall]
     x0, z0 = min(f[1] for f in fronts), min(f[2] for f in fronts)
     w, h = max(f[3] for f in fronts) - x0, max(f[4] for f in fronts) - z0
@@ -196,7 +215,10 @@ def assembly_guide(name: str, design: Design, result: Result) -> bytes:
     _parts_page(c, name, result)
     if result.joints:
         _joint_page(c, "How track pieces join", TRACK_STEPS)
-    if result.grid_joints or any(p.front for p in result.placed):
+    kinds = {templates.get(m.template_id, m.template_version)["category"] for m in design.modules}
+    if "tower" in kinds:
+        _stack_page(c)
+    if "garage" in kinds:
         _joint_page(c, "How garages join", GRID_STEPS)
     if any(p.front is None and not _is_cover(p, result) for p in result.placed):
         _plan_page(c, result)

@@ -3,7 +3,7 @@
 
 import { ApiError } from '../errors'
 import { cube, extrude, outline, union, type Solid, type Vec2 } from './kernel'
-import type { Grid } from './garage'
+import type { Structure } from './garage'
 import { MCS } from './mcs'
 import { Path, sweep, type Section } from './sweep'
 
@@ -37,7 +37,7 @@ export interface Module {
   split: 'anywhere' | 'nowhere' | number[]
   path?: Path
   info: Info
-  grid?: Grid
+  grid?: Structure
 }
 
 /** Same form as Python's "%g" for the sizes used in messages. */

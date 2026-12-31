@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from './api'
 import { FitTestButton, Issues } from './panels'
-import { STARTERS, useStudio } from './store'
+import { BUILDERS, STARTERS, useStudio } from './store'
 import type { Design, ExportJob, ProjectInfo } from './types'
 
 export function Dialog({ title, onClose, children, wide }: { title: string; onClose?: () => void; children: ReactNode; wide?: boolean }) {
@@ -103,45 +103,62 @@ export function PrinterPicker() {
   )
 }
 
-const GARAGES = [
-  ['SG01', 'Garage', 'Stands on a table, open front'],
-  ['SG03', 'Window garage', 'With a lift-off front'],
-  ['SG04', 'Wall organizer', 'Screws to the wall, cars nose in'],
-  ['SG05', 'Wall display', 'Screws to the wall, cars side on'],
-] as const
+/** What can be started from a number of cars. */
+const BUILDINGS: Record<string, { most: number; cars: string; options: [id: string, name: string, text: string][] }> = {
+  garage: {
+    most: 200,
+    cars: '20',
+    options: [
+      ['SG01', 'Open garage', 'Stands on a table, open front'],
+      ['SG03', 'Window garage', 'With a lift-off front'],
+      ['SG04', 'Wall organizer', 'Screws to the wall, cars nose in'],
+      ['SG05', 'Wall display', 'Screws to the wall, cars side on'],
+    ],
+  },
+  tower: { most: 60, cars: '15', options: [['PT01', 'Parking tower', 'Open levels, sized for your cars']] },
+}
 
 export function StartDialog({ onClose, canCancel }: { onClose: () => void; canCancel: boolean }) {
-  const { start, startGarage } = useStudio.getState()
-  const [cars, setCars] = useState('20')
-  const valid = Number.isInteger(Number(cars)) && Number(cars) >= 1 && Number(cars) <= 200
+  const { start, startBuilding } = useStudio.getState()
+  const [kind, setKind] = useState(useStudio.getState().builder)
+  const building = BUILDINGS[kind]
+  const [cars, setCars] = useState(building?.cars ?? '20')
+  const n = Number(cars)
+  const valid = !building || (Number.isInteger(n) && n >= 1 && n <= building.most)
+  const options: [string, string, string, () => Promise<void>][] = building
+    ? building.options.map(([id, name, text]) => [id, name, text, () => startBuilding(id, n)])
+    : STARTERS.map((s) => [s.id, s.name, s.text, () => start(s.id)])
   return (
-    <Dialog title="Start a new project" onClose={canCancel ? onClose : undefined} wide>
-      <PrinterPicker />
-      <h3>Garage or wall organizer</h3>
-      <label className="count">
-        How many cars?
-        <input type="number" inputMode="numeric" min={1} max={200} value={cars} aria-invalid={!valid} onChange={(e) => setCars(e.target.value)} />
-      </label>
-      <div className="starters">
-        {GARAGES.map(([id, name, text]) => (
-          <button key={id} disabled={!valid} onClick={() => { onClose(); void startGarage(id, Number(cars)) }}>
-            <b>{name}</b>
-            <span>{text}</span>
+    <Dialog title="What do you want to build?" onClose={canCancel ? onClose : undefined} wide>
+      <div className="starters builders" role="group" aria-label="Builder">
+        {Object.entries(BUILDERS).map(([id, b]) => (
+          <button
+            key={id}
+            aria-pressed={id === kind}
+            onClick={() => {
+              setKind(id)
+              setCars(BUILDINGS[id]?.cars ?? '20')
+            }}
+          >
+            <b>{b.name}</b>
+            <span>{b.text}</span>
           </button>
         ))}
       </div>
-      <h3>Track</h3>
+      <PrinterPicker />
+      {building && (
+        <label className="count">
+          How many cars?
+          <input type="number" inputMode="numeric" min={1} max={building.most} value={cars} aria-invalid={!valid} onChange={(e) => setCars(e.target.value)} />
+          {!valid && <span className="error">1 to {building.most}</span>}
+        </label>
+      )}
+      <h3>Choose a starting point</h3>
       <div className="starters">
-        {STARTERS.map((s) => (
-          <button
-            key={s.id}
-            onClick={() => {
-              onClose()
-              void start(s.id)
-            }}
-          >
-            <b>{s.name}</b>
-            <span>{s.text}</span>
+        {options.map(([id, name, text, go]) => (
+          <button key={id} disabled={!valid} onClick={() => { onClose(); void go() }}>
+            <b>{name}</b>
+            <span>{text}</span>
           </button>
         ))}
       </div>
@@ -167,7 +184,7 @@ export function ProjectsDialog({ onClose, onNew }: { onClose: () => void; onNew:
             <div>
               <b>{p.name}</b>
               <span className="muted">
-                {p.module_count} {p.module_count === 1 ? 'piece' : 'pieces'}, saved {new Date(p.updated_at).toLocaleDateString()}
+                {p.category && `${BUILDERS[p.category]?.name ?? p.category}, `}{p.module_count} {p.module_count === 1 ? 'piece' : 'pieces'}, saved {new Date(p.updated_at).toLocaleDateString()}
               </span>
             </div>
             {removing === p.id ? (

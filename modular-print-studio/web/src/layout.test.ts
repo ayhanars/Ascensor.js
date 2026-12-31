@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { findLinks, gridFor, poseAgainst, snap, toWorld, walk, type Placed } from './layout'
+import { findLinks, gridFor, towerFor, poseAgainst, snap, toWorld, walk, type Placed } from './layout'
 import type { Port } from './types'
 
 const straight: Port[] = [
@@ -78,5 +78,14 @@ test('the grid suits the number of cars', () => {
   for (let n = 1; n <= 200; n++) {
     const g = gridFor(n, [86.2, 34.2])
     expect(g.columns * g.rows).toBeGreaterThanOrEqual(n)
+  }
+})
+
+test('a tower holds the cars asked for, up to 60', () => {
+  expect(towerFor(4)).toEqual({ bays: 1, levels: 4 })
+  expect(towerFor(15)).toEqual({ bays: 3, levels: 5 })
+  for (let n = 1; n <= 60; n++) {
+    const t = towerFor(n)
+    expect(t.bays * t.levels).toBeGreaterThanOrEqual(n)
   }
 })
