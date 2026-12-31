@@ -11,7 +11,7 @@ type Handle = { delete(): void; isDeleted(): boolean }
 const arena = new Set<Handle>()
 let depth = 0
 
-function own<T>(value: T): T {
+export function own<T>(value: T): T {
   for (const v of Array.isArray(value) ? value : [value]) if (v instanceof K.Manifold || v instanceof K.CrossSection) arena.add(v as unknown as Handle)
   return value
 }
@@ -52,7 +52,7 @@ export async function loadKernel(options?: { locateFile: () => string }): Promis
 }
 
 export const cube = (x: number, y: number, z: number): Solid => own(K.Manifold.cube([x, y, z]))
-export const cylinder = (h: number, r: number, segments: number): Solid => own(K.Manifold.cylinder(h, r, r, segments))
+export const cylinder = (h: number, r: number, segments: number, top = r): Solid => own(K.Manifold.cylinder(h, r, top, segments))
 export const union = (all: Solid[]): Solid => own(K.Manifold.union(all))
 export const outline = (points: Vec2[]): CrossSection => own(new K.CrossSection([points]))
 export const extrude = (shape: CrossSection, height: number): Solid => own(K.Manifold.extrude(shape, height))

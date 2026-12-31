@@ -2,6 +2,11 @@
   "model_id": "TR13",
   "name": "Dip",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M3 12C13 12 13 25 20 25S27 12 37 12V31H3Z",
+    "filled": true
+  },
   "version": "1.0",
   "group": "Hills & ramps",
   "description": "Down and back up. Needs raised track.",

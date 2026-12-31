@@ -2,6 +2,11 @@
   "model_id": "TR19",
   "name": "Chicane",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M3 20c7 0 7-9 17-9s10 9 17 9",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Curves",
   "description": "A quick wiggle to slow cars down.",

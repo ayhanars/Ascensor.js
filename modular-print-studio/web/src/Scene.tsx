@@ -13,6 +13,7 @@ export const GROUP_COLORS: Record<string, string> = {
   'Hills & ramps': '#ffc02e',
   Structures: '#2fbf8f',
   Junctions: '#c07bff',
+  Garages: '#5f8bff',
 }
 const DECK = 4 // floor thickness: driving surface = elevation + this
 
@@ -61,7 +62,7 @@ function TrackPiece({ piece, geometry, color, trouble }: { piece: Piece; geometr
   return (
     <mesh
       geometry={geometry}
-      position={[pose.x, pose.y, 0]}
+      position={[pose.x, pose.y, pose.z]}
       rotation={[0, 0, pose.rotation * RAD]}
       castShadow
       receiveShadow
@@ -76,7 +77,7 @@ function TrackPiece({ piece, geometry, color, trouble }: { piece: Piece; geometr
       onPointerOver={() => (document.body.style.cursor = 'grab')}
       onPointerOut={() => (document.body.style.cursor = '')}
     >
-      <meshStandardMaterial color={trouble ? '#e5383b' : color} roughness={0.62} emissive={selected ? color : '#000'} emissiveIntensity={selected ? 0.28 : 0} />
+      <meshStandardMaterial transparent={piece.printed} opacity={piece.printed ? 0.45 : 1} color={trouble ? '#e5383b' : piece.printed ? '#8d99a8' : color} roughness={0.62} emissive={selected ? color : '#000'} emissiveIntensity={selected ? 0.28 : 0} />
       {selected && <Edges threshold={35} color="#ffffff" />}
     </mesh>
   )
@@ -90,12 +91,17 @@ function OpenEnds() {
   const open = useMemo(() => findLinks(design.modules.map(placed)).open, [design])
   if (dragging) return null
   return open.map((o) => {
+    if (o.type === 'grid_bottom' && o.elevation < 1) return null // on the ground
     const active = target?.piece === o.piece && target.port === o.port
     const out = 16
+    const spot: [number, number, number] =
+      o.type === 'grid_top' || o.type === 'grid_bottom'
+        ? [o.x + 20 * Math.sin(o.rotation * RAD), o.y - 20 * Math.cos(o.rotation * RAD), o.elevation + (o.type === 'grid_top' ? out : -out)]
+        : [o.x + out * Math.cos(o.rotation * RAD), o.y + out * Math.sin(o.rotation * RAD), o.elevation + (o.type === 'track' ? DECK + 6 : 20)]
     return (
       <mesh
         key={`${o.piece}.${o.port}`}
-        position={[o.x + out * Math.cos(o.rotation * RAD), o.y + out * Math.sin(o.rotation * RAD), o.elevation + DECK + 6]}
+        position={spot}
         onClick={(e) => {
           e.stopPropagation()
           if (e.delta < 6) aim({ piece: o.piece, port: o.port })
@@ -136,8 +142,11 @@ function FitView() {
   const signal = useStudio((s) => s.fitView)
   const { camera, controls, invalidate, size } = useThree()
   useEffect(() => {
+    const { templates, design } = useStudio.getState()
+    // Look at garages from the front, at tracks from above.
+    const upright = design.modules.length > 0 && design.modules.every((m) => templates.find((t) => t.model_id === m.template_id)?.category === 'garage')
     const box = new Box3()
-    for (const m of useStudio.getState().design.modules) {
+    for (const m of design.modules) {
       const shape = shapeOf(m)
       if (!shape) continue
       const g = shape.geometry
@@ -145,8 +154,8 @@ function FitView() {
       const { min, max } = g.boundingBox!
       for (const x of [min.x, max.x])
         for (const y of [min.y, max.y]) {
-          const w = toWorld(placed(m), { id: '', x, y, rotation: 0, elevation: 0 })
-          box.expandByPoint(new Vector3(w.x, 0, -w.y)).expandByPoint(new Vector3(w.x, max.z, -w.y))
+          const w = toWorld(placed(m), { id: '', x, y, rotation: 0, elevation: 0, type: '' })
+          box.expandByPoint(new Vector3(w.x, m.pose.z, -w.y)).expandByPoint(new Vector3(w.x, max.z + m.pose.z, -w.y))
         }
     }
     if (box.isEmpty()) box.set(new Vector3(-150, 0, -120), new Vector3(150, 40, 120))
@@ -157,7 +166,7 @@ function FitView() {
     const radius = Math.max(box.getSize(new Vector3()).length() / 2, 110)
     const narrow = Math.min(1, size.width / size.height)
     const distance = (radius / Math.sin((cam.fov * RAD) / 2) / narrow) * 0.95
-    cam.position.copy(centre).add(new Vector3(0.35, 0.75, 0.75).normalize().multiplyScalar(distance))
+    cam.position.copy(centre).add(new Vector3(0.35, upright ? 0.4 : 0.75, 0.75).normalize().multiplyScalar(distance))
     c.target.copy(centre)
     c.update()
     invalidate()
@@ -183,7 +192,7 @@ export function Scene({ dark }: { dark: boolean }) {
       dpr={[1, 2]}
       camera={{ fov: 35, near: 5, far: 30000, position: [250, 500, 500] }}
       onPointerMissed={(e) => e.type === 'click' && select(null)}
-      aria-label="3D view of your track"
+      aria-label="3D view of your project"
     >
       <color attach="background" args={[floor]} />
       <hemisphereLight args={['#ffffff', dark ? '#39424f' : '#b8c2cc', 1.5]} />

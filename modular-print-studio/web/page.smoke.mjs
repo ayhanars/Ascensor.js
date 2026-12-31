@@ -39,7 +39,7 @@ try {
   check((await page.locator('.pieces li').count()) === 5, 'starter track has five pieces')
 
   await page.getByRole('button', { name: 'Splitter', exact: true }).click()
-  await page.getByRole('button', { name: /Whole track/ }).click()
+  await page.getByRole('button', { name: /Whole project/ }).click()
   check((await page.locator('.pieces li').count()) === 6, 'a piece can be added')
   await page.getByRole('button', { name: 'Undo' }).click()
   await page.waitForFunction(() => document.querySelectorAll('.pieces li').length === 5)
@@ -57,6 +57,26 @@ try {
   const names = Object.keys(unzipSync(readFileSync(await file.path())))
   check(file.suggestedFilename() === 'Smoke test.zip', 'the download is named after the project')
   check(names.filter((n) => n.endsWith('.stl')).length >= 5 && names.some((n) => n.endsWith('.3mf')), 'it holds STL and 3MF files')
+
+  // A garage: size it, print it, expand it, and get only the new part.
+  await page.getByRole('button', { name: 'Close' }).click()
+  await page.getByRole('button', { name: 'Projects' }).click()
+  await page.getByRole('button', { name: 'New project' }).click()
+  await page.getByLabel('How many cars?').fill('20')
+  await page.getByRole('button', { name: /^Wall organizer/ }).click()
+  await ready()
+  await page.getByRole('checkbox', { name: 'Already printed' }).check()
+  await page.getByLabel('More cars').fill('20')
+  await page.getByRole('button', { name: 'Add beside' }).click()
+  await page.getByRole('button', { name: /Whole project/ }).click()
+  await page.getByText('Room for 40 cars').waitFor()
+  await ready()
+  await page.getByRole('button', { name: 'Download', exact: true }).click()
+  const [more] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save and download' }).click()])
+  const stls = Object.keys(unzipSync(readFileSync(await more.path()))).filter((n) => n.endsWith('.stl')).map((n) => n.split('/').pop())
+  // On this small printer the new 20-car garage is four blocks: 9 keys inside it, 5 to the old one.
+  const blocks = stls.filter((n) => n.startsWith('garage_')).reduce((sum, n) => sum + Number(/_x(\d+)\.stl/.exec(n)?.[1] ?? 1), 0)
+  check(blocks === 4 && stls.includes('connector_key_x14.stl'), `expanding a printed garage gives only the new part (${stls})`)
   check(problems.length === 0, `no errors on the page ${problems}`)
 } catch (e) {
   await page.screenshot({ path: 'smoke-failure.png' })

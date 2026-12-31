@@ -9,6 +9,9 @@ Pockets always sit on the ground plane (z = 0), even for raised track, because
 raised modules are solid down to the ground there. So every joint is assembled
 the same way and every module prints flat without supports.
 
+Storage grids (see garage.py) use the same key and pocket in their backs, one in
+the middle of each compartment edge. On a wall, the wall holds the keys in.
+
 The key is always nominal size. Fit is adjusted by growing the pocket, so keys
 stay interchangeable between projects that use different tolerances.
 
@@ -74,11 +77,17 @@ def key_offsets(width: float) -> tuple[float, float]:
     return (-width / 4, width / 4)
 
 
+def pocket(x: float, y: float, heading_deg: float, clearance: float, std: Standard = CURRENT) -> m3.Manifold:
+    """Cutter for a single pocket whose key crosses the face at (x, y)."""
+    cutter = m3.Manifold.extrude(_outline(std, clearance), std.pocket_depth + 1)
+    return cutter.rotate((0, 0, heading_deg)).translate((x, y, -1))
+
+
 def pockets(
     x: float, y: float, heading_deg: float, width: float, clearance: float, std: Standard = CURRENT
 ) -> m3.Manifold:
     """Cutter for the two pockets of an end face at (x, y)."""
-    cutter = m3.Manifold.extrude(_outline(std, clearance), std.pocket_depth + 1).translate((0, 0, -1))
+    cutter = pocket(0, 0, 0, clearance, std)
     pair = m3.Manifold.batch_boolean(
         [cutter.translate((0, o, 0)) for o in key_offsets(width)], m3.OpType.Add
     )

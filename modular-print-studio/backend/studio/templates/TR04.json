@@ -2,6 +2,11 @@
   "model_id": "TR04",
   "name": "Gentle Curve",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M5 27Q22 27 34 14",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Curves",
   "description": "A wide, fast bend.",

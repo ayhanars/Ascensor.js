@@ -2,6 +2,11 @@
   "model_id": "TR18",
   "name": "Merge",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M36 20h-9C18 20 14 10 5 9M27 20c-9 0-13 10-22 11",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Junctions",
   "description": "Two lanes become one.",

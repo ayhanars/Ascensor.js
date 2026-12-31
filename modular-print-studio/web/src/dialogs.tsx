@@ -103,12 +103,34 @@ export function PrinterPicker() {
   )
 }
 
+const GARAGES = [
+  ['SG01', 'Garage', 'Stands on a table, open front'],
+  ['SG03', 'Window garage', 'With a lift-off front'],
+  ['SG04', 'Wall organizer', 'Screws to the wall, cars nose in'],
+  ['SG05', 'Wall display', 'Screws to the wall, cars side on'],
+] as const
+
 export function StartDialog({ onClose, canCancel }: { onClose: () => void; canCancel: boolean }) {
-  const start = useStudio((s) => s.start)
+  const { start, startGarage } = useStudio.getState()
+  const [cars, setCars] = useState('20')
+  const valid = Number.isInteger(Number(cars)) && Number(cars) >= 1 && Number(cars) <= 200
   return (
-    <Dialog title="Start a new track" onClose={canCancel ? onClose : undefined} wide>
+    <Dialog title="Start a new project" onClose={canCancel ? onClose : undefined} wide>
       <PrinterPicker />
-      <h3>Choose a starting point</h3>
+      <h3>Garage or wall organizer</h3>
+      <label className="count">
+        How many cars?
+        <input type="number" inputMode="numeric" min={1} max={200} value={cars} aria-invalid={!valid} onChange={(e) => setCars(e.target.value)} />
+      </label>
+      <div className="starters">
+        {GARAGES.map(([id, name, text]) => (
+          <button key={id} disabled={!valid} onClick={() => { onClose(); void startGarage(id, Number(cars)) }}>
+            <b>{name}</b>
+            <span>{text}</span>
+          </button>
+        ))}
+      </div>
+      <h3>Track</h3>
       <div className="starters">
         {STARTERS.map((s) => (
           <button
@@ -176,7 +198,7 @@ export function ProjectsDialog({ onClose, onNew }: { onClose: () => void; onNew:
         ))}
       </ul>
       <button className="primary" onClick={onNew}>
-        New track
+        New project
       </button>
     </Dialog>
   )
@@ -215,7 +237,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
       }
       if (!alive.current) return
       if (current.status === 'failed') setError(current.error)
-      else await api.download(`/exports/${current.id}/download`, `${name.trim() || 'track'}.zip`)
+      else await api.download(`/exports/${current.id}/download`, `${name.trim() || 'project'}.zip`)
       setJob(current)
     } catch (e) {
       setJob(null)
@@ -227,7 +249,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Download print files" onClose={onClose} wide>
       {!summary || checking ? (
-        <p className="muted">Checking your track…</p>
+        <p className="muted">Checking your project…</p>
       ) : (
         <>
           <dl className="facts">
@@ -271,7 +293,7 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             </tbody>
           </table>
           <p className="muted">
-            The download has STL and 3MF files and an assembly guide. First time? Print the fit test before the whole track.
+            The download has STL and 3MF files and an assembly guide. First time? Print the fit test before anything big.
           </p>
           {error && <p className="error" role="alert">{error}</p>}
           <div className="actions" aria-live="polite">
@@ -280,8 +302,14 @@ export function ExportDialog({ onClose }: { onClose: () => void }) {
             </button>
             <FitTestButton />
             {job?.status === 'completed' && <span>{STATUS.completed}</span>}
-            {!summary.ok && <span className="error">Fix the problems above first.</span>}
+            {!summary.ok && (summary.part_count ? <span className="error">Fix the problems above first.</span> : <span>Everything here is already printed.</span>)}
           </div>
+          {job?.status === 'completed' && summary.part_count > 0 && (
+            <div className="after">
+              <p>Once these are printed, mark them. Your next download then has only what you add later.</p>
+              <button onClick={() => { const s = useStudio.getState(); s.setPrinted(s.design.modules.map((m) => m.id), true); onClose() }}>Mark all as printed</button>
+            </div>
+          )}
         </>
       )}
     </Dialog>

@@ -90,9 +90,9 @@ def package(name: str, design: Design, on_status: Callable[[str], None] = lambda
     on_status("processing")
     result: Result = compile_design(design)
     if not design.modules:
-        raise ExportError("Add at least one track piece first.")
+        raise ExportError("Add at least one piece first.")
     if not result.ok:
-        raise ExportError(next(i.message for i in result.issues if i.severity == "error"))
+        raise ExportError(next((i.message for i in result.issues if i.severity == "error"), "Everything in this design is already printed."))
     meshes = [(p, *mesh_of(p.solid)) for p in result.parts]
     files = [(p, stl_bytes(v, t)) for p, v, t in meshes]
 

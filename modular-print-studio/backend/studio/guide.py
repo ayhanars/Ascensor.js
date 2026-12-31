@@ -67,13 +67,21 @@ def _parts_page(c: canvas.Canvas, name: str, result: Result) -> None:
     c.showPage()
 
 
-def _joint_page(c: canvas.Canvas) -> None:
-    y = _heading(c, "How the pieces join", "Every joint is the same and uses two connector keys.")
-    steps = [
-        "Turn two neighbouring pieces upside down and push their ends together.",
-        "Press one key into each of the two I-shaped pockets that cross the joint.",
-        "Turn the joined pieces back over. Continue with the next piece.",
-    ]
+TRACK_STEPS = [
+    "Turn two neighbouring pieces upside down and push their ends together.",
+    "Press one key into each of the two I-shaped pockets that cross the joint.",
+    "Turn the joined pieces back over. Continue with the next piece.",
+]
+GRID_STEPS = [
+    "Lay the parts face down, next to each other as in the front view, mirrored left to right.",
+    "Press one key into every I-shaped pocket that crosses from one part to the next.",
+    "Stand it up. Wall models: hold it level and mark the wall through the screw holes.",
+    "Fix every part with its own 4 mm countersunk screws and plugs that suit your wall.",
+]
+
+
+def _joint_page(c: canvas.Canvas, title: str, steps: list[str]) -> None:
+    y = _heading(c, title, "The same connector key is used everywhere.")
     for i, text in enumerate(steps, 1):
         c.setFillColor(INK)
         c.setFont("GuideBold", 11)
@@ -101,13 +109,48 @@ def _joint_page(c: canvas.Canvas) -> None:
     c.drawString(cx + 14 * s, y0 + 47 * s, "Empty pocket")
     c.drawString(cx + 14 * s, y0 + 17 * s, "Key pressed in")
     c.setFillColor(MUTED)
-    c.drawString(x0, y0 - 18, "Seen from below. Keys too tight or too loose? Print the fit test and change the fit setting.")
+    c.drawString(x0, y0 - 18, "Seen from below, or from behind for a garage.")
+    c.drawString(x0, y0 - 32, "Keys too tight or too loose? Print the fit test and change the fit setting.")
+    c.showPage()
+
+
+def _is_cover(p, result: Result) -> bool:
+    return p.part >= 0 and result.parts[p.part].name.endswith("_cover")
+
+
+def _color(part: int) -> str:
+    return "#ffffff" if part < 0 else COLORS[part % len(COLORS)]
+
+
+def _number(part: int) -> str:
+    return "printed" if part < 0 else str(part + 1)
+
+
+def _front_page(c: canvas.Canvas, result: Result, wall: tuple) -> None:
+    top = _heading(c, "Garage from the front", "Numbers match the parts list. An orange dot marks a key at the back.")
+    fronts = [(p.part, *p.front[1:]) for p in result.placed if p.front and p.front[0] == wall]
+    x0, z0 = min(f[1] for f in fronts), min(f[2] for f in fronts)
+    w, h = max(f[3] for f in fronts) - x0, max(f[4] for f in fronts) - z0
+    s = min((W - 2 * MARGIN) / w, (top - MARGIN) / h, 2.0)
+    page = lambda x, z: (MARGIN + (x - x0) * s, top - h * s + (z - z0) * s)
+    c.setStrokeColor(INK)
+    for part, a, b, d, e in fronts:
+        c.setFillColor(_color(part))
+        c.rect(*page(a, b), (d - a) * s, (e - b) * s, fill=1)
+        c.setFillColor(INK)
+        c.setFont("GuideBold", 10)
+        c.drawCentredString(page((a + d) / 2, 0)[0], page(0, (b + e) / 2)[1] - 3, _number(part))
+    c.setFillColor("#ff6b2c")
+    for w, x, z in result.grid_joints:
+        if w == wall:
+            c.circle(*page(x, z), 3, stroke=0, fill=1)
     c.showPage()
 
 
 def _plan_page(c: canvas.Canvas, result: Result) -> None:
     top = _heading(c, "Layout from above", "Numbers match the parts list. An orange dot marks a joint: two keys underneath.")
-    outlines = [[np.asarray(poly) for poly in p.solid.project().to_polygons()] for p in result.placed]
+    placed = [p for p in result.placed if p.front is None and not _is_cover(p, result)]
+    outlines = [[np.asarray(poly) for poly in p.solid.project().to_polygons()] for p in placed]
     pts = np.concatenate([poly for polys in outlines for poly in polys])
     lo, span = pts.min(0), np.maximum(np.ptp(pts, axis=0), 1)
     box_w, box_h = W - 2 * MARGIN, top - MARGIN
@@ -122,14 +165,14 @@ def _plan_page(c: canvas.Canvas, result: Result) -> None:
         return MARGIN + float(x), top - float(size[1]) * s + float(y)
 
     # Low pieces first, so a bridge is drawn over what passes under it.
-    order = sorted(range(len(outlines)), key=lambda i: result.placed[i].solid.bounding_box()[5])
+    order = sorted(range(len(outlines)), key=lambda i: placed[i].solid.bounding_box()[5])
     for i in order:
         path = c.beginPath()
         for poly in outlines[i]:
             for k, p in enumerate(poly):
                 (path.lineTo if k else path.moveTo)(*to_page(p))
             path.close()
-        c.setFillColor(COLORS[result.placed[i].part % len(COLORS)])
+        c.setFillColor(_color(placed[i].part))
         c.setStrokeColor(INK)
         c.setLineWidth(0.8)
         c.drawPath(path, fill=1)
@@ -141,7 +184,7 @@ def _plan_page(c: canvas.Canvas, result: Result) -> None:
     for i in order:
         # Label at the outline point-average, which stays on or beside curves.
         x, y = to_page(max(outlines[i], key=len).mean(0))
-        c.drawCentredString(x, y - 3, str(result.placed[i].part + 1))
+        c.drawCentredString(x, y - 3, _number(placed[i].part))
     c.showPage()
 
 
@@ -152,7 +195,12 @@ def assembly_guide(name: str, design: Design, result: Result) -> bytes:
     c.setTitle(f"{name} - assembly guide")
     _parts_page(c, name, result)
     if result.joints:
-        _joint_page(c)
-    _plan_page(c, result)
+        _joint_page(c, "How track pieces join", TRACK_STEPS)
+    if result.grid_joints or any(p.front for p in result.placed):
+        _joint_page(c, "How garages join", GRID_STEPS)
+    if any(p.front is None and not _is_cover(p, result) for p in result.placed):
+        _plan_page(c, result)
+    for wall in dict.fromkeys(p.front[0] for p in result.placed if p.front):
+        _front_page(c, result, wall)
     c.save()
     return out.getvalue()

@@ -2,6 +2,11 @@
   "model_id": "TR14",
   "name": "Tunnel",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M7 31V19L15 10H25L33 19V31H27V21L23 16H17L13 21V31Z",
+    "filled": true
+  },
   "version": "1.0",
   "group": "Structures",
   "description": "A covered straight that prints without supports.",

@@ -3,6 +3,7 @@
 
 import { ApiError } from '../errors'
 import { cube, extrude, outline, union, type Solid, type Vec2 } from './kernel'
+import type { Grid } from './garage'
 import { MCS } from './mcs'
 import { Path, sweep, type Section } from './sweep'
 
@@ -19,6 +20,7 @@ export interface EnginePort {
   y: number
   rotation: number
   elevation: number
+  type: string
 }
 export interface Info {
   radius?: number
@@ -35,6 +37,7 @@ export interface Module {
   split: 'anywhere' | 'nowhere' | number[]
   path?: Path
   info: Info
+  grid?: Grid
 }
 
 /** Same form as Python's "%g" for the sizes used in messages. */
@@ -68,7 +71,7 @@ const level = (z: number) => () => z
 
 function portAt(path: Path, s: number, id: string, direction: string): EnginePort {
   const f = path.frame(s)
-  return { id, direction, x: f.x, y: f.y, rotation: mod360((s > 0 ? f.heading : f.heading + Math.PI) / RAD), elevation: f.z - BASE }
+  return { id, direction, x: f.x, y: f.y, rotation: mod360((s > 0 ? f.heading : f.heading + Math.PI) / RAD), elevation: f.z - BASE, type: 'track' }
 }
 
 function twoEnded(path: Path, p: P, extra: Partial<Module> & { ends?: string } = {}): Module {
@@ -258,7 +261,7 @@ function crossroad(p: P): Module {
   const smallest = Math.ceil(p.width + 2 * p.wall_thickness + MIN_PIECE)
   if (length < smallest) throw new ApiError(`This crossroad must be at least ${smallest} mm long.`, 'length')
   const path = new Path([[length, 0]], level(deck(p)))
-  const port = (id: string, x: number, y: number, rotation: number) => ({ id, direction: 'both', x, y, rotation, elevation })
+  const port = (id: string, x: number, y: number, rotation: number) => ({ id, direction: 'both', x, y, rotation, elevation, type: 'track' })
   const half = length / 2
   const turn = (m: Solid) => m.rotate([0, 0, 90]).translate([half, -half, 0])
   return branched(p, [[path, same], [path, turn]], [port('a', 0, 0, 180), port('b', length, 0, 0), port('left', half, half, 90), port('right', half, -half, 270)], {}) // prettier-ignore

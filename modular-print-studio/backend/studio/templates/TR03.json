@@ -2,6 +2,11 @@
   "model_id": "TR03",
   "name": "Short Straight",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M13 20h14",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Straights",
   "description": "A short piece for closing gaps.",

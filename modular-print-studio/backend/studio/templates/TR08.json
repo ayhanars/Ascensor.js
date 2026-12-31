@@ -2,6 +2,11 @@
   "model_id": "TR08",
   "name": "Small Ramp",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M4 30C18 30 22 20 36 20V30Z",
+    "filled": true
+  },
   "version": "1.0",
   "group": "Hills & ramps",
   "description": "A gentle climb. Turn it around to go down.",

@@ -2,6 +2,11 @@
   "model_id": "TR10",
   "name": "Jump",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M4 30C16 30 24 24 34 14V30Z",
+    "filled": true
+  },
   "version": "1.0",
   "group": "Hills & ramps",
   "description": "A take-off ramp. The far end is open.",

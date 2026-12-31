@@ -2,6 +2,11 @@
   "model_id": "TR11",
   "name": "Landing Section",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M6 14C16 24 24 30 36 30H6Z",
+    "filled": true
+  },
   "version": "1.0",
   "group": "Hills & ramps",
   "description": "Catches cars after a jump.",

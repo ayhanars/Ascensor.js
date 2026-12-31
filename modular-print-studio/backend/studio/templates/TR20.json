@@ -2,6 +2,11 @@
   "model_id": "TR20",
   "name": "Finish Line",
   "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M5 20h30M18 13v14M22 13v14",
+    "filled": false
+  },
   "version": "1.0",
   "group": "Structures",
   "description": "A straight with an engraved finish line.",
