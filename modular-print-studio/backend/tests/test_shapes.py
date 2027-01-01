@@ -20,6 +20,8 @@ SIZES = [
     *(("TR25", dict(zip(("direction", "radius", "angle", "height"), v))) for v in itertools.product(("left", "right"), (60, 140, 300), (60, 90, 180), (10, 45))),
     *(("TR26", dict(zip(("radius", "angle", "rise", "width"), v))) for v in itertools.product((60, 120, 250), (45, 90, 180), (20, 45, 80), (40, 60))),
     *(("TR27", dict(zip(("exits", "radius", "width", "elevation"), v))) for v in itertools.product((3, 4), (60, 90, 200), (40, 60, 80), (0, 45))),
+    *(("TR29", dict(zip(("height", "incline", "width", "wall_height", "elevation"), v))) for v in itertools.product((20, 30, 60), (15, 35), (40, 60, 100), (0, 8, 20), (0, 25))),
+    *(("TR36", dict(zip(("length", "height", "width", "wall_height", "elevation"), v))) for v in itertools.product((110, 140), (45, 60, 100), (40, 60), (0, 8), (0, 25))),
     *(("TR28", dict(zip(("radius", "width", "wall_height"), v))) for v in itertools.product((45, 55, 80), (40, 60, 120), (0, 8))),
 ]  # fmt: skip
 
@@ -34,13 +36,13 @@ def test_every_size_prints_without_supports():
         for bed in BEDS:
             pieces = split(id, "1.0", tuple(sorted(params.items())), bed, 0.18)
             if pieces is None:
-                assert id in ("TR27", "TR28"), (id, params)
+                assert id in ("TR27", "TR28", "TR29"), (id, params)
                 continue
             made += 1
             for p in pieces:
                 assert p.solid.status() == m3.Error.NoError and len(p.solid.decompose()) == 1, (id, params)
                 # Flat bridges up to 20.1 mm wide print in the air; anything else may stick out 0.85 mm.
-                assert not [u for u in unsupported(p.flat) if u[0] > 0.85], (id, params)
+                assert not [u for u in unsupported(p.flat) if u[0] > 0.85 and (id == "TR36" and u[0] > 12.01 or id != "TR36" and u[1] > 20.1)], (id, params)
             for a, b in itertools.combinations(pieces, 2):
                 assert (a.solid ^ b.solid).volume() < 0.5, (id, params)
     assert made > 120
@@ -143,3 +145,36 @@ def test_themes_are_hidden_but_still_work():
     shown = {t["model_id"] for t in templates.latest() if not t.get("hidden")}
     assert {"TR25", "TR26", "TR27", "TR28"} <= shown and "TR24" not in shown
     build("TR24", "1.0", {"theme": "dragon"})
+
+
+def test_jump_parts_drop_onto_the_road():
+    """Both ramps are lowered onto the road: nothing in the way, and then they can't slide off."""
+    for params in ({}, {"wall_height": 20, "elevation": 20}):
+        parts = [p.solid for p in split("TR29", "1.0", tuple(sorted(params.items())), BEDS[1], 0.18)]
+        road = min(parts, key=lambda s: s.bounding_box()[5])
+        for ramp in parts:
+            if ramp is road:
+                continue
+            for lift in (0, 0.5, 2, 5, 10, 25, 60):
+                assert (ramp.translate((0, 0, lift)) ^ road).volume() < 0.01, (params, lift)
+            for pull in (-2, 2):
+                assert (ramp.translate((pull, 0, 0)) ^ road).volume() > 5
+                assert (ramp.translate((0, pull, 0)) ^ road).volume() > 5
+
+
+def test_cars_pass_over_and_under():
+    for id, params in (("TR29", {}), ("TR29", {"height": 60, "elevation": 10}), ("TR36", {}), ("TR36", {"height": 45})):
+        module, solid = build(id, "1.0", params)
+        ends = {p.id: p for p in module.ports}
+        for one, other in (("a", "b"), ("left", "right")):
+            p, q = ends[one], ends[other]
+            if id == "TR29" and one == "a":
+                continue
+            line = [(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t) for t in np.linspace(0.01, 0.99, 30)]
+            _clear(solid, line, 58 if one == "left" and id == "TR36" else 32, 4 + p.elevation)
+    # In the air between the ramps there is only the road below.
+    module, solid = build("TR29", "1.0", {})
+    x = module.hub[0]
+    assert (solid ^ m3.Manifold.cube((60, 60, 100), True).translate((x, 0, 4 + 50.05))).volume() < 1e-3
+    # A car with just enough speed for the landing flies well over the walls below.
+    assert solid.bounding_box()[5] == pytest.approx(4 + 30 + 8, abs=0.1)

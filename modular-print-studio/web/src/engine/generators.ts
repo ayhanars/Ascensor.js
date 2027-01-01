@@ -67,7 +67,7 @@ export interface Module {
   halfAt?: (s: number) => number
   void?: () => Solid
   // Cuts for a piece that isn't one path: a plane (normal x, y, offset), and the road joints on it (x, y, heading).
-  slices?: [plane: [number, number, number], joints: [number, number, number][]][]
+  slices?: [plane: [number, number, number], joints: [x: number, y: number, heading: number, lowered?: boolean][]][]
   hub?: Vec2
 }
 
@@ -306,13 +306,13 @@ function tunnel(p: P): Module {
 }
 
 const ARCH_ROOF = 5
-function bridge(p: P): Module {
+function bridge(p: P, most = 99): Module {
   const q = { ...p, elevation: p.height }
   const { length } = p
   const z = deck(q)
   const opening = p.width + 2 * p.wall_thickness + 6
   const pier = MIN_PIECE
-  const count = Math.floor((length - 30 + pier) / (opening + pier))
+  const count = Math.min(most, Math.floor((length - 30 + pier) / (opening + pier)))
   if (count < 1) throw new ApiError(`This bridge must be at least ${Math.ceil(opening + 30)} mm long to have an opening.`, 'length')
   const rise = opening / 2 - FLAT
   const leg = z - ARCH_ROOF - rise
@@ -441,6 +441,69 @@ function ring(p: P, ends: [string, number][], closed: boolean): Module {
     : [[[1, 0, size], [[size, r, 0], [size, -r, 0]]]] // prettier-ignore
   return { params: p, ports, length: 2 * size, body, split: 'nowhere', info: { radius: Math.min(r, turn) }, slices, hub: [size, 0] }
 }
+const block = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) => cube(x1 - x0, y1 - y0, z1 - z0).translate([x0, y0, z0])
+const bothWays = (id: string, x: number, y: number, rotation: number, elevation: number): EnginePort => ({ id, direction: 'both', x, y, rotation, elevation, type: 'track' })
+
+/** Two roads that cross, one over the other, as one part. */
+function overpass(p: P): Module {
+  const { length, elevation: base } = p
+  const over = bridge({ ...p, height: p.height + base }, 1)
+  const opening = p.width + 2 * p.wall_thickness + 6
+  const leg = BASE + p.height - ARCH_ROOF - (opening / 2 - FLAT)
+  if (leg < BASE + p.wall_height) throw new ApiError(`Raise the upper road to at least ${Math.ceil(ARCH_ROOF + opening / 2 - FLAT + p.wall_height)} mm so cars fit underneath.`, 'height')
+  const half = p.width / 2
+  const outer = half + p.wall_thickness
+  const at = length / 2
+  const path = new Path([[length, 0]], level(deck(p)))
+  const body = () =>
+    union([
+      over.body(0, length).rotate([0, 0, 90]).translate([at, -at, 0]),
+      trackBody(path, p)(0, length),
+      // Fills the gap between the walls of the lower road and the legs of the bridge.
+      block(at - outer + 0.5, at + outer - 0.5, half + 1, opening / 2 + 1, 0, deck(p) + p.wall_height),
+      block(at - outer + 0.5, at + outer - 0.5, -opening / 2 - 1, -half - 1, 0, deck(p) + p.wall_height),
+    ])
+  const ports = [bothWays('a', 0, 0, 180, base), bothWays('b', length, 0, 0, base), bothWays('left', at, at, 90, base + p.height), bothWays('right', at, -at, 270, base + p.height)]
+  return { params: p, ports, length, body, split: 'nowhere', info: { tunnel_height: p.height - ARCH_ROOF, tunnel_side: leg - BASE + p.wall_thickness + 3 } }
+}
+
+const DROP = 6 // a landing starts this much lower than the take-off ends
+/** A take-off and a landing with another road between them; see generators.py. */
+function jumpOver(p: P): Module {
+  const z0 = deck(p)
+  const slope = Math.tan(p.incline * RAD)
+  const half = p.width / 2
+  const outer = half + p.wall_thickness
+  const gap = 2 * Math.ceil(outer)
+  const across = gap + 2 * STEM
+  // Whole millimetres, so that the parts share a face.
+  const rise = (h: number) => {
+    const ease = Math.min(80, (2 * h) / slope)
+    const run = ease + (h - (ease * slope) / 2) / slope
+    const length = Math.ceil(FLAT_END + run)
+    const z = (at: number) => {
+      const s = Math.max(0, at - (length - run))
+      return z0 + (s < ease ? (slope * s * s) / (2 * ease) : slope * (s - ease / 2))
+    }
+    return { length, ease, z }
+  }
+  const up = rise(p.height)
+  const down = rise(p.height - DROP)
+  const start = up.length + gap
+  const end = start + down.length
+  const middle = up.length + gap / 2
+  const takeOff = new Path([[up.length, 0]], up.z, undefined, false)
+  const landing = new Path([[down.length, 0]], (s) => down.z(down.length - s), undefined, false)
+  const body = () => {
+    const top = z0 + p.wall_height
+    const road = union([block(middle - outer, middle + outer, -across / 2, across / 2, 0, top), block(up.length, start, -outer, outer, 0, top)]).subtract(block(middle - half, middle + half, -across, across, z0, z0 + p.wall_height + OVERCUT))
+    return union([trackBody(takeOff, p)(0, up.length), road, trackBody(landing, p)(0, down.length).translate([start, 0, 0])])
+  }
+  const e = p.elevation
+  const ports = [{ ...bothWays('a', 0, 0, 180, e), direction: 'in' }, { ...bothWays('b', end, 0, 0, e), direction: 'out' }, bothWays('left', middle, across / 2, 90, e), bothWays('right', middle, -across / 2, 270, e)]
+  const slices: Module['slices'] = [[[1, 0, up.length], [[up.length, 0, 180, true]]], [[1, 0, start], [[start, 0, 0, true]]]] // prettier-ignore
+  return { params: p, ports, length: end, body, split: 'nowhere', info: { dip_radius: Math.min(up.ease, down.ease) / slope }, slices, hub: [middle, 0] }
+}
 const ENDS: [string, number][] = [['a', 180], ['b', 0], ['left', 90], ['right', 270]] // prettier-ignore
 
 export const GENERATORS: Record<string, (p: P) => Module> = {
@@ -452,6 +515,8 @@ export const GENERATORS: Record<string, (p: P) => Module> = {
   climbing_curve: climbingCurve,
   wall_curve: wallCurve,
   roundabout: (p) => ring(p, ENDS.slice(0, p.exits), true),
+  overpass,
+  jump_over: jumpOver,
   turnaround: (p) => ring(p, ENDS.slice(0, 1), false),
   chicane,
   ramp,
@@ -460,7 +525,7 @@ export const GENERATORS: Record<string, (p: P) => Module> = {
   hill: (p) => bump(p, p.height),
   dip,
   tunnel,
-  bridge,
+  bridge: (p) => bridge(p),
   finish_line: finishLine,
   splitter: (p) => splitter(p, false),
   merge: (p) => splitter(p, true),

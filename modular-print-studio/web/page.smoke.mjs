@@ -143,7 +143,7 @@ try {
   check(['tower_entrance', 'tower_top', 'tower_leg'].every((n) => tower.some((s) => s.includes(n))) && !tower.some((n) => n.includes('connector_key')), `the road tower prints without keys (${tower.length})`)
 
   // New road shapes, each in a starter track that closes and is ready to print.
-  for (const [starter, pieces, file] of [[/^Figure eight/, 8, 'climbing_curve'], [/^Wall ride/, 4, 'wall_curve'], [/^There and back/, 5, 'turnaround']]) {
+  for (const [starter, pieces, file] of [[/^Figure eight/, 8, 'climbing_curve'], [/^Wall ride/, 4, 'wall_curve'], [/^There and back/, 7, 'turnaround'], [/^Sky jump/, 13, 'jump_over'], [/^Flyover/, 11, 'overpass']]) {
     await fresh(starter)
     check((await page.locator('.pieces li').count()) === pieces, `${file}: ${pieces} pieces`)
     check(/^Ready to print/.test((await page.getByRole('status').allInnerTexts()).join()), `${file}: ready to print`)

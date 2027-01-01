@@ -3,6 +3,7 @@ import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.j
 import { create } from 'zustand'
 import { api, ApiError } from './api'
 import { findLinks, gridFor, MATES, towerFor, normalise, poseAgainst, snap, straightGap, toWorld, walk, type Placed, type PortRef, type WorldPort } from './layout'
+import sets from '../../shared/sets.json'
 import { storage } from './storage'
 import { isRoadhouse, paint, surprise } from './variants'
 import type { Design, Params, Piece, Port, Pose, Printer, ProjectInfo, Summary, Template, Value } from './types'
@@ -25,56 +26,12 @@ export const emptyDesign = (): Design => ({
   modules: [],
 })
 
-/** Starter layouts: [template, settings, attach by its far end?] */
+/** Finished tracks, made by backend/tests/sets.py. */
+export const SETS = sets as unknown as { id: string; name: string; text: string; pieces: number; grams: number; roads: string; blocks: string; modules: Omit<Piece, 'id' | 'printed'>[] }[]
+
+/** Where to begin with your own track. */
 export const STARTERS: { id: string; name: string; text: string; pieces: [string, Params?, boolean?][] }[] = [
-  { id: 'first', name: 'First print', text: 'One straight and one curve', pieces: [['TR01'], ['TR05']] },
-  {
-    id: 'oval',
-    name: 'Oval',
-    text: 'A closed racing loop',
-    pieces: [['TR20'], ['TR05'], ['TR05'], ['TR01', { length: 100 }], ['TR05'], ['TR05']],
-  },
-  {
-    id: 'hills',
-    name: 'Up and over',
-    text: 'Climb, cross a bridge, come down',
-    pieces: [['TR03'], ['TR09'], ['TR15'], ['TR09', undefined, true], ['TR20']],
-  },
-  {
-    id: 'town',
-    name: 'Main street',
-    text: 'A loop through a gas station and a car wash',
-    pieces: [['TR30', { lanes: 1 }], ['TR03', { length: 60 }], ['TR05'], ['TR05'], ['TR31'], ['TR03', { length: 60 }], ['TR05'], ['TR05']],
-  },
-  {
-    id: 'eight',
-    name: 'Figure eight',
-    text: 'Climb round, cross over the road, wind down',
-    pieces: [
-      ['TR01', { length: 170 }],
-      ...[0, 1, 2].map((): [string, Params] => ['TR25', { radius: 85, height: 15 }]),
-      ['TR15', { length: 170 }],
-      ...[0, 1, 2].map((): [string, Params, boolean] => ['TR25', { radius: 85, height: 15 }, true]),
-    ],
-  },
-  {
-    id: 'wall',
-    name: 'Wall ride',
-    text: 'Round and round, up on the walls',
-    pieces: [['TR20', { length: 150 }], ['TR26', { angle: 180 }], ['TR01'], ['TR26', { angle: 180 }]],
-  },
-  {
-    id: 'round',
-    name: 'There and back',
-    text: 'Two turnarounds with a roundabout between them',
-    pieces: [['TR28'], ['TR01'], ['TR27'], ['TR01'], ['TR28']],
-  },
-  {
-    id: 'climb',
-    name: 'Tower run',
-    text: 'Up a parking tower and down a ramp',
-    pieces: [['TR01'], ['PT03', { turns: 1 }], ['TR09', { height: 48 }, true], ['TR20']],
-  },
+  { id: 'first', name: 'First print', text: 'One straight and one curve, to test your printer', pieces: [['TR01'], ['TR05']] },
   { id: 'empty', name: 'Empty', text: 'Start from scratch', pieces: [] },
 ]
 
@@ -239,7 +196,9 @@ export const useStudio = create<State>((set, get) => {
   /** Raise or lower a piece so `portId` sits at `elevation`, if it can. */
   async function lift(piece: Piece, portId: string, elevation: number): Promise<Piece> {
     const port = (await buildShape(piece)).ports.find((p) => p.id === portId)!
-    const name = liftParam(template(piece))
+    // The upper road of an overpass has a height of its own.
+    const upper = template(piece).generator === 'overpass' && (portId === 'left' || portId === 'right')
+    const name = upper ? 'height' : liftParam(template(piece))
     const change = elevation - port.elevation
     if (!name || Math.abs(change) < 0.01) return piece
     const params = { ...piece.params, [name]: Math.round(((piece.params[name] as number) + change) * 100) / 100 }
@@ -686,8 +645,10 @@ export const useStudio = create<State>((set, get) => {
 
     async start(starterId) {
       const { printer, vehicle, fit } = get().design
-      await show({ ...emptyDesign(), printer, vehicle, fit }, { projectId: null, savedDesign: null, savedName: '', name: 'My track', builder: 'track', summary: null })
-      for (const [t, params, far] of STARTERS.find((s) => s.id === starterId)!.pieces) await get().add(t, params, far)
+      const ready = SETS.find((s) => s.id === starterId)
+      const modules = (ready?.modules ?? []).map((m) => ({ ...m, id: newId(), printed: false }))
+      await show({ ...emptyDesign(), printer, vehicle, fit, modules }, { projectId: null, savedDesign: null, savedName: '', name: ready?.name ?? 'My track', builder: 'track', summary: null })
+      for (const [t, params, far] of STARTERS.find((s) => s.id === starterId)?.pieces ?? []) await get().add(t, params, far)
       set({ selected: null, past: [], fitView: get().fitView + 1 })
     },
 
