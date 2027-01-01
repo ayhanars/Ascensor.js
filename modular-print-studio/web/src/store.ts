@@ -51,10 +51,10 @@ export const STARTERS: { id: string; name: string; text: string; pieces: [string
     name: 'Figure eight',
     text: 'Climb round, cross over the road, wind down',
     pieces: [
-      ['TR01', { length: 190 }],
-      ...[0, 1, 2].map((): [string, Params] => ['TR25', { radius: 95, height: 15 }]),
-      ['TR15', { length: 190 }],
-      ...[0, 1, 2].map((): [string, Params, boolean] => ['TR25', { radius: 95, height: 15 }, true]),
+      ['TR01', { length: 170 }],
+      ...[0, 1, 2].map((): [string, Params] => ['TR25', { radius: 85, height: 15 }]),
+      ['TR15', { length: 170 }],
+      ...[0, 1, 2].map((): [string, Params, boolean] => ['TR25', { radius: 85, height: 15 }, true]),
     ],
   },
   {

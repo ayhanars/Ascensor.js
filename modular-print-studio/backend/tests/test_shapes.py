@@ -80,13 +80,13 @@ def test_climbing_curve_goes_up_and_back_down():
 
 def test_spiral_closes_over_a_bridge():
     """Three climbs up, a bridge over the first straight, three down: back where it began."""
-    up = ("TR25", {"radius": 95, "height": 15})
-    half = chain([("TR01", {"length": 190}), up, up, up, ("TR15", {"length": 190, "height": 45})])["modules"]
+    up = ("TR25", {"radius": 85, "height": 15})
+    half = chain([("TR01", {"length": 170}), up, up, up, ("TR15", {"length": 170, "height": 45})])["modules"]
     for m, z in zip(half[1:4], (0, 15, 30)):
         m["params"] = {**m["params"], "elevation": z}
     # The way down is the same three pieces, driven from their high end.
-    down = [{**m, "id": m["id"] + "d", "pose": {**m["pose"], "x": 190 - m["pose"]["x"], "y": -m["pose"]["y"], "rotation": m["pose"]["rotation"] + 180}} for m in half[1:4]]
-    r = compile_design(Design.model_validate({"modules": half + down}))
+    down = [{**m, "id": m["id"] + "d", "pose": {**m["pose"], "x": 170 - m["pose"]["x"], "y": -m["pose"]["y"], "rotation": m["pose"]["rotation"] + 180}} for m in half[1:4]]
+    r = compile_design(Design.model_validate({"modules": half + down, "printer": {"profile_id": "bambu-lab-a1-mini"}}))
     assert r.ok, r.issues
     assert r.open_ends == 0 and len(r.connections) == 8
 
