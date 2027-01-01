@@ -8,14 +8,14 @@ from pathlib import Path
 import jsonschema
 
 from ..errors import ParameterError
-from .. import garage, generators, roadside, tower
+from .. import garage, generators, road_tower, roadhouse, tower
 from ..generators import Module
 from ..mcs import STANDARDS
 
 HERE = Path(__file__).parent
 
 # Every product family adds its geometry rules here.
-GENERATORS = {**generators.GENERATORS, "storage_grid": garage.storage_grid, "parking_tower": tower.parking_tower, "roadside": roadside.roadside}
+GENERATORS = {**generators.GENERATORS, "storage_grid": garage.storage_grid, "parking_tower": tower.parking_tower, "roadhouse": roadhouse.roadhouse, "road_tower": road_tower.road_tower}
 
 
 @lru_cache

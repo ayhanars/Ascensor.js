@@ -4,7 +4,7 @@ import { create } from 'zustand'
 import { api, ApiError } from './api'
 import { findLinks, gridFor, MATES, towerFor, normalise, poseAgainst, snap, straightGap, toWorld, walk, type Placed, type PortRef, type WorldPort } from './layout'
 import { storage } from './storage'
-import { isShop, paint, surprise } from './variants'
+import { isRoadhouse, paint, surprise } from './variants'
 import type { Design, Params, Piece, Port, Pose, Printer, ProjectInfo, Summary, Template, Value } from './types'
 
 export interface Built {
@@ -18,7 +18,7 @@ const HISTORY_LIMIT = 100
 
 export const emptyDesign = (): Design => ({
   schema_version: 1,
-  mcs_version: 'MCS-2',
+  mcs_version: 'MCS-3',
   printer: { profile_id: 'creality-ender-3', custom: null, nozzle: 0.4, bed_clearance: 5 },
   vehicle: { width: 32, length: 75, height: 25, side_clearance: 4 },
   fit: { preset: 'standard', custom: null },
@@ -41,10 +41,16 @@ export const STARTERS: { id: string; name: string; text: string; pieces: [string
     pieces: [['TR03'], ['TR09'], ['TR15'], ['TR09', undefined, true], ['TR20']],
   },
   {
-    id: 'street',
+    id: 'town',
     name: 'Main street',
-    text: 'A gas station, a shop and a diner',
-    pieces: [['TR24'], ['TR25', { sign: 'BOOKS' }], ['TR28']],
+    text: 'A loop through a gas station and a car wash',
+    pieces: [['TR30', { lanes: 1 }], ['TR03', { length: 60 }], ['TR05'], ['TR05'], ['TR31'], ['TR03', { length: 60 }], ['TR05'], ['TR05']],
+  },
+  {
+    id: 'climb',
+    name: 'Tower run',
+    text: 'Up a parking tower and down a ramp',
+    pieces: [['TR01'], ['PT03', { turns: 1 }], ['TR09', { height: 48 }, true], ['TR20']],
   },
   { id: 'empty', name: 'Empty', text: 'Start from scratch', pieces: [] },
 ]
@@ -52,15 +58,18 @@ export const STARTERS: { id: string; name: string; text: string; pieces: [string
 // ------------------------------------------------------------- piece shapes
 
 const cache = new Map<string, Built>()
-const keyOf = (p: Pick<Piece, 'template_id' | 'template_version' | 'params'>) =>
-  `${p.template_id}@${p.template_version}:${JSON.stringify(Object.entries(p.params).sort(([a], [b]) => (a < b ? -1 : 1)))}`
+type Model = Pick<Piece, 'template_id' | 'template_version' | 'params'>
+type Standard = Design['mcs_version']
+const standardNow = () => useStudio.getState().design.mcs_version
+const keyOf = (p: Model, standard: Standard) =>
+  `${standard}:${p.template_id}@${p.template_version}:${JSON.stringify(Object.entries(p.params).sort(([a], [b]) => (a < b ? -1 : 1)))}`
 
-export const shapeOf = (p: Piece): Built | undefined => cache.get(keyOf(p))
+export const shapeOf = (p: Piece): Built | undefined => cache.get(keyOf(p, standardNow()))
 
-async function buildShape(p: Pick<Piece, 'template_id' | 'template_version' | 'params'>): Promise<Built> {
-  const hit = cache.get(keyOf(p))
+async function buildShape(p: Model, standard = standardNow()): Promise<Built> {
+  const hit = cache.get(keyOf(p, standard))
   if (hit) return hit
-  const r = await api.build(p.template_id, p.template_version, p.params)
+  const r = await api.build(p.template_id, p.template_version, p.params, standard)
   const raw = new BufferGeometry()
   raw.setAttribute('position', new BufferAttribute(new Float32Array(r.positions), 3))
   raw.setIndex(r.indices)
@@ -68,8 +77,8 @@ async function buildShape(p: Pick<Piece, 'template_id' | 'template_version' | 'p
   if (colors) raw.setAttribute('color', new BufferAttribute(colors, 3))
   const built = { params: r.params, ports: r.ports, geometry: toCreasedNormals(raw, 0.6) }
   // Key on the full settings too, since that's what a placed piece stores.
-  cache.set(keyOf(p), built)
-  cache.set(keyOf({ ...p, params: r.params }), built)
+  cache.set(keyOf(p, standard), built)
+  cache.set(keyOf({ ...p, params: r.params }, standard), built)
   return built
 }
 
@@ -103,14 +112,23 @@ export const roomIn = (t: Template, v: Design['vehicle'], p: Params) => (t.categ
 /** Columns and rows, or bays and levels, for a number of cars. */
 export const layoutFor = (t: Template, cars: number, p: Params): Params => (t.category === 'tower' ? towerFor(cars) : gridFor(cars, pitchOf(p)))
 export const holds = (p: Params) => Number(p.columns ?? p.bays) * Number(p.rows ?? p.levels)
-/** Garages and towers: anything that isn't laid out like a track. */
-export const isBuilding = (t?: Template) => t !== undefined && t.category !== 'track'
+/** A tower that cars drive up. It is laid out like a track, and both builders have it. */
+export const isRoadTower = (t?: Template) => t?.generator === 'road_tower'
+/** Garages and stacked towers: anything that isn't laid out like a track. */
+export const isBuilding = (t?: Template) => t !== undefined && t.category !== 'track' && !isRoadTower(t)
+/** Bays and storeys of a road tower that suit a car. */
+export const roomOnTower = (v: Design['vehicle']): Params => ({
+  bay_length: Math.min(200, Math.max(40, Math.ceil(v.length + 5))),
+  storey: Math.min(80, Math.max(48, 4 * Math.ceil((v.height + 10) / 3))),
+})
+/** Two bays per deck, as often around as needed: the two gates take a bay each. */
+export const turnsFor = (cars: number): Params => ({ bays: 2, turns: Math.min(5, Math.max(1, Math.ceil(cars / 4))) })
 
 /** The separate builders. They share one engine, so all save and print alike. */
 export const BUILDERS: Record<string, { name: string; project: string; text: string }> = {
   track: { name: 'Track', project: 'My track', text: 'Curves, ramps and bridges to race on' },
   garage: { name: 'Garage', project: 'My garage', text: 'Store cars on a table or on the wall' },
-  tower: { name: 'Tower', project: 'My tower', text: 'Parking levels that stack' },
+  tower: { name: 'Tower', project: 'My tower', text: 'Parking levels that stack, or a tower to drive up' },
 }
 
 /** The setting that raises a whole piece (a bridge calls it "height"). */
@@ -226,7 +244,10 @@ export const useStudio = create<State>((set, get) => {
       for (const { from, to } of walk(start, links)) {
         settled.add(to.piece)
         const base = now.get(from.piece)!
-        const end = toWorld(placed(base), shapeOf(base)!.ports.find((p) => p.id === from.port)!)
+        const exit = shapeOf(base)!.ports.find((p) => p.id === from.port)
+        // That road end is gone, for example with a building's second lane.
+        if (!exit || !shapeOf(now.get(to.piece)!)!.ports.some((p) => p.id === to.port)) continue
+        const end = toWorld(placed(base), exit)
         let piece = now.get(to.piece)!
         try {
           piece = await lift(piece, to.port, end.elevation)
@@ -338,14 +359,17 @@ export const useStudio = create<State>((set, get) => {
 
   async function show(saved: Design, extra: Partial<State>) {
     // Projects from before garages existed don't have these two fields.
-    const modules = saved.modules.map((m) => ({ ...m, pose: { ...m.pose, z: m.pose.z ?? 0 }, printed: m.printed ?? false }))
-    // Move older tracks to the current joint, unless some were printed with the old one.
-    const old = saved.mcs_version === 'MCS-1' && modules.some((m) => m.printed && !isBuilding(template(m)))
-    const design: Design = { ...saved, mcs_version: old ? 'MCS-1' : 'MCS-2', modules }
+    const known = saved.modules.filter((m) => template(m))
+    const modules = known.map((m) => ({ ...m, pose: { ...m.pose, z: m.pose.z ?? 0 }, printed: m.printed ?? false }))
+    // Move older tracks to the built-in joint, unless some were printed with loose keys.
+    const keep = modules.some((m) => m.printed && !isBuilding(template(m)))
+    const design: Design = { ...saved, mcs_version: keep ? saved.mcs_version : 'MCS-3', modules }
     const kind = get().templates.find((t) => t.model_id === modules[0]?.template_id)?.category
     if (kind) extra = { builder: kind, ...extra }
-    if (extra.savedDesign === saved) extra = { ...extra, savedDesign: design }
-    await Promise.all(design.modules.map(buildShape))
+    const gone = saved.modules.length - known.length
+    if (gone) get().notify(`${gone === 1 ? 'One piece' : `${gone} pieces`} of this project no longer exist${gone === 1 ? 's' : ''}, so we left ${gone === 1 ? 'it' : 'them'} out. The new buildings are under Drive-through buildings.`)
+    if (extra.savedDesign === saved && !gone) extra = { ...extra, savedDesign: design }
+    await Promise.all(design.modules.map((m) => buildShape(m, design.mcs_version)))
     lastEdit = { key: '', at: 0 }
     set({ design, past: [], future: [], selected: null, target: null, drag: null, fitView: get().fitView + 1, ...extra })
   }
@@ -408,11 +432,12 @@ export const useStudio = create<State>((set, get) => {
           const { design, templates } = get()
           const t = templates.find((x) => x.model_id === templateId)!
           // Follow the track's shared width and walls.
-          const model = design.modules.find((m) => template(m).category === t.category)
+          const model = design.modules.find((m) => (isBuilding(t) ? template(m).category === t.category : !isBuilding(template(m))))
           const shared: Params = Object.fromEntries(
             Object.entries(t.parameters).flatMap(([k, s]) => (model && s.type === 'number' && s.shared ? [[k, model.params[k]]] : [])),
           )
           if (isBuilding(t)) Object.assign(shared, roomIn(t, design.vehicle, given))
+          if (isRoadTower(t)) Object.assign(shared, roomOnTower(design.vehicle))
           const draft: Piece = {
             id: newId(),
             template_id: t.model_id,
@@ -428,7 +453,7 @@ export const useStudio = create<State>((set, get) => {
             const host = design.modules.find((m) => m.id === end.piece)!
             for (const [k, s] of Object.entries(t.parameters)) if (s.type === 'number' && s.linked) draft.params[k] = host.params[k]
           }
-          if (end && t.category === 'track') {
+          if (end && !isBuilding(t)) {
             // Take the width of the end it joins; a Width Change must lead to another one.
             const width = widthAt(design.modules.find((m) => m.id === end.piece)!, end.port)
             draft.params.width = width
@@ -460,7 +485,7 @@ export const useStudio = create<State>((set, get) => {
           return {
             pieces: [...design.modules, piece],
             // Garages are big: bring the new one into view.
-            extra: { selected: piece.id, target: null, ...(first || isBuilding(t) ? { fitView: get().fitView + 1 } : {}) },
+            extra: { selected: piece.id, target: null, ...(first || t.category !== 'track' ? { fitView: get().fitView + 1 } : {}) },
           }
         }),
       )
@@ -490,11 +515,12 @@ export const useStudio = create<State>((set, get) => {
 
     async surprise(id) {
       const p = get().design.modules.find((m) => m.id === id)
-      if (!p || !isShop(template(p))) return
+      if (!p || !isRoadhouse(template(p))) return
       const { printer, vehicle } = get().design
       const size = printer.custom ?? get().printers.find((x) => x.id === printer.profile_id) ?? { x: 220, y: 220, z: 250 }
       const bed = [size.x - 2 * printer.bed_clearance, size.y - 2 * printer.bed_clearance, size.z]
-      report(await get().setMany(id, surprise(template(p), p.params, { car: vehicle, bed })))
+      const joined = findLinks(get().design.modules.map(placed)).links.some((l) => l.some((r) => r.piece === id))
+      report(await get().setMany(id, surprise(template(p), p.params, { car: vehicle, bed, joined })))
     },
 
     setShared: (name, value) =>
@@ -541,6 +567,10 @@ export const useStudio = create<State>((set, get) => {
       await get().start('empty')
       const t = get().templates.find((x) => x.model_id === templateId)!
       set({ builder: t.category, name: BUILDERS[t.category].project })
+      if (isRoadTower(t)) {
+        await get().add(templateId, turnsFor(cars))
+        return set({ past: [] })
+      }
       const defaults = Object.fromEntries(Object.entries(t.parameters).map(([k, s]) => [k, s.default]))
       await get().add(templateId, layoutFor(t, cars, { ...defaults, ...roomIn(t, get().design.vehicle, {}) }))
       set({ past: [] })

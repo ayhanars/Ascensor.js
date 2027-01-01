@@ -1,39 +1,68 @@
 {
-  "model_id": "TR25",
-  "name": "Shop",
+  "model_id": "TR32",
+  "name": "Drive-Through Diner",
   "category": "track",
   "tier": "free",
   "icon": {
-    "path": "M6 16L20 6L34 16M8 15V34H32V15M17 34V24H23V34",
+    "path": "M5 32V16L12 9H28L35 16V32M14 32V20H26V32M2 32H38M9 20V26M31 20V26",
     "filled": false
   },
   "version": "1.0",
-  "group": "Shops & buildings",
-  "description": "A shop with a flat above it. Put any name on the sign.",
-  "generator": "roadside",
-  "connection_standard": "MCS-2",
+  "group": "Drive-through buildings",
+  "description": "Drive through, or turn in from the side road.",
+  "generator": "roadhouse",
+  "connection_standard": "MCS-3",
   "parameters": {
     "sign": {
       "type": "text",
       "label": "Name on the sign",
-      "default": "SHOP",
+      "default": "DINER",
       "max_length": 20
     },
-    "front": {
+    "building": {
       "type": "choice",
-      "label": "Front",
-      "default": "shop",
+      "label": "Building",
+      "default": "hall",
       "options": [
-        "shop",
-        "showroom",
-        "drive-in",
-        "house"
+        "canopy",
+        "hall"
+      ]
+    },
+    "lanes": {
+      "type": "number",
+      "label": "Lanes",
+      "default": 1,
+      "min": 1,
+      "max": 2,
+      "step": 1,
+      "unit": "count"
+    },
+    "side_roads": {
+      "type": "choice",
+      "label": "Side roads",
+      "default": "right",
+      "options": [
+        "none",
+        "left",
+        "right",
+        "both"
+      ]
+    },
+    "equipment": {
+      "type": "choice",
+      "label": "On the islands",
+      "default": "nothing",
+      "options": [
+        "nothing",
+        "pumps",
+        "brushes",
+        "booths"
       ]
     },
     "roof": {
       "type": "choice",
-      "label": "Roof",
-      "default": "gable",
+      "label": "Roof of a hall",
+      "default": "hip",
       "options": [
         "flat",
         "gable",
@@ -42,49 +71,29 @@
         "sawtooth"
       ]
     },
-    "floors": {
-      "type": "number",
-      "label": "Floors",
-      "default": 2,
-      "min": 1,
-      "max": 3,
-      "step": 1,
-      "unit": "count"
-    },
-    "outside": {
-      "type": "choice",
-      "label": "In front",
-      "default": "trees",
-      "options": [
-        "nothing",
-        "parking",
-        "trees",
-        "pumps"
-      ]
-    },
-    "canopy": {
-      "type": "choice",
-      "label": "Canopy",
-      "default": "no",
-      "options": [
-        "no",
-        "yes"
-      ]
-    },
     "windows": {
       "type": "choice",
-      "label": "Windows",
-      "default": "square",
+      "label": "Windows of a hall",
+      "default": "tall",
       "options": [
         "square",
         "tall",
         "round"
       ]
     },
+    "upstairs": {
+      "type": "number",
+      "label": "Floors above a hall",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "unit": "count"
+    },
     "colors": {
       "type": "choice",
       "label": "Colours on screen",
-      "default": "classic",
+      "default": "yellow",
       "options": [
         "classic",
         "red",
@@ -97,45 +106,27 @@
     "length": {
       "type": "number",
       "label": "Length",
-      "default": 110,
-      "min": 90,
+      "default": 146,
+      "min": 60,
       "max": 220,
       "step": 1,
       "unit": "mm"
     },
-    "building_width": {
+    "clear_height": {
       "type": "number",
-      "label": "Building width",
-      "default": 80,
-      "min": 54,
-      "max": 200,
-      "step": 1,
-      "unit": "mm"
-    },
-    "building_depth": {
-      "type": "number",
-      "label": "Building depth",
-      "default": 44,
+      "label": "Height for cars",
+      "default": 50,
       "min": 30,
-      "max": 120,
+      "max": 90,
       "step": 1,
       "unit": "mm"
     },
-    "forecourt": {
+    "island": {
       "type": "number",
-      "label": "Space in front",
-      "default": 26,
-      "min": 20,
-      "max": 80,
-      "step": 1,
-      "unit": "mm"
-    },
-    "floor_height": {
-      "type": "number",
-      "label": "Floor height",
-      "default": 46,
-      "min": 40,
-      "max": 70,
+      "label": "Island width",
+      "default": 16,
+      "min": 14,
+      "max": 40,
       "step": 1,
       "unit": "mm",
       "advanced": true

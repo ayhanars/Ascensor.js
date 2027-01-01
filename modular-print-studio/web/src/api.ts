@@ -48,7 +48,7 @@ export interface Api {
   templates(): Promise<Template[]>
   printers(): Promise<Printer[]>
   fitPresets(): Promise<Record<string, number>>
-  build(templateId: string, templateVersion: string, params: Params): Promise<BuildResponse>
+  build(templateId: string, templateVersion: string, params: Params, standard: Design['mcs_version']): Promise<BuildResponse>
   validate(design: Design): Promise<Summary>
   projects(): Promise<ProjectInfo[]>
   project(id: string): Promise<ProjectFull>
@@ -64,8 +64,8 @@ export const api: Api = {
   templates: () => json<Template[]>('/templates'),
   printers: () => json<Printer[]>('/printers'),
   fitPresets: () => json<Record<string, number>>('/fit-presets'),
-  build: (template_id: string, template_version: string, params: Params) =>
-    json<BuildResponse>('/modules/build', 'POST', { template_id, template_version, params }),
+  build: (template_id: string, template_version: string, params: Params, mcs_version: Design['mcs_version']) =>
+    json<BuildResponse>('/modules/build', 'POST', { template_id, template_version, params, mcs_version }),
   validate: (design: Design) => json<Summary>('/designs/validate', 'POST', design),
   projects: () => json<ProjectInfo[]>('/projects'),
   project: (id: string) => json<ProjectFull>(`/projects/${id}`),

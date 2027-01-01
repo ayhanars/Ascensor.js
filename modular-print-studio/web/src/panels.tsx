@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { api } from './api'
 import { GROUP_COLORS } from './Scene'
-import { BUILDERS, holds, isBuilding, layoutFor, roomIn, shapeOf, useStudio } from './store'
+import { BUILDERS, holds, isBuilding, isRoadTower, layoutFor, roomIn, shapeOf, useStudio } from './store'
 import type { Design, FitPreset, NumberSpec, ParamSpec, Piece, Template, TextSpec, Value } from './types'
-import { isShop, looks } from './variants'
+import { HALL_ONLY, isRoadhouse, looks } from './variants'
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1)
 export function Library({ onAdded }: { onAdded?: () => void }) {
@@ -11,11 +11,16 @@ export function Library({ onAdded }: { onAdded?: () => void }) {
   const add = useStudio((s) => s.add)
   const builder = useStudio((s) => s.builder)
   // Each builder has its own pieces. Older projects may already mix them.
-  const used = useStudio((s) => [...new Set(s.design.modules.map((m) => s.templates.find((t) => t.model_id === m.template_id)?.category))].sort().join())
+  // A road tower needs roads, so it brings the track pieces along.
+  const used = useStudio((s) => [...new Set(s.design.modules.flatMap((m) => {
+    const t = s.templates.find((x) => x.model_id === m.template_id)
+    return isRoadTower(t) ? ['track'] : [t?.category]
+  }))].sort().join())
   const categories = Object.keys(BUILDERS).filter((c) => c === builder || used.split(',').includes(c))
   const [chosen, choose] = useState<string | null>(null)
   const category = chosen && categories.includes(chosen) ? chosen : builder
-  const groups = [...new Set(templates.filter((t) => t.category === category).map((t) => t.group))]
+  const shown = templates.filter((t) => t.category === category || (category === 'track' && isRoadTower(t)))
+  const groups = [...new Set(shown.map((t) => t.group))]
   const order = Object.keys(GROUP_COLORS)
   groups.sort((a, b) => order.indexOf(a) - order.indexOf(b))
   return (
@@ -33,13 +38,13 @@ export function Library({ onAdded }: { onAdded?: () => void }) {
         <section key={g}>
           {groups.length > 1 && <h2>{g}</h2>}
           <ul>
-            {templates
+            {shown
               .filter((t) => t.group === g)
               .map((t) => (
                 <li key={t.model_id}>
                   <button className="tile" title={t.description} onClick={() => void add(t.model_id).then(onAdded)}>
                     <svg viewBox="0 0 40 40" aria-hidden style={{ color: GROUP_COLORS[g] }}>
-                      <path className={t.icon.filled ? 'side' : category !== 'track' ? 'thin' : undefined} d={t.icon.path} />
+                      <path className={t.icon.filled ? 'side' : t.category !== 'track' || isRoadhouse(t) ? 'thin' : undefined} d={t.icon.path} />
                     </svg>
                     <span>{t.name}</span>
                     {t.tier === 'premium' && <small>Premium</small>}
@@ -189,7 +194,8 @@ function PieceSettings({ id }: { id: string }) {
   const template = useStudio((s) => s.templates.find((t) => t.model_id === piece?.template_id))
   const { setParam, turnAround, duplicate, remove, rotate, select, setPrinted } = useStudio.getState()
   if (!piece || !template) return null
-  const own = Object.entries(template.parameters).filter(([, s]) => !('shared' in s && s.shared))
+  const open = piece.params.building === 'canopy'
+  const own = Object.entries(template.parameters).filter(([name, s]) => !('shared' in s && s.shared) && !(open && HALL_ONLY.includes(name)))
   const building = isBuilding(template)
   const control = ([name, spec]: [string, ParamSpec]) => (
     <ParamControl key={`${id}.${name}`} spec={spec} value={piece.params[name]} onChange={(v) => setParam(id, name, v)} />
@@ -202,7 +208,7 @@ function PieceSettings({ id }: { id: string }) {
       <h2 className="title">{template.name}</h2>
       <p className="muted">{template.description}</p>
       <div className="actions">
-        {!building && !('end_width' in template.parameters) && <button onClick={() => void turnAround(id)} title="Attach by the next end. Turns a left curve into a right one, a climb into a descent, or puts a shop on the other side.">
+        {!building && !('end_width' in template.parameters) && <button onClick={() => void turnAround(id)} title="Attach by the next end. Turns a left curve into a right one, a climb into a descent, or a building the other way round.">
           Turn around
         </button>}
         <button onClick={() => rotate(id, building ? 90 : 15)} title={`Rotate ${building ? 90 : 15} degrees. Also disconnects the piece.`}>
@@ -218,9 +224,9 @@ function PieceSettings({ id }: { id: string }) {
         Already printed
       </label>
       {building && <BuildingTools piece={piece} template={template} />}
-      {isShop(template) && !piece.printed && (
+      {isRoadhouse(template) && !piece.printed && (
         <section className="expand" aria-label="New look">
-          <p className="muted">{looks(template).toLocaleString('en')} looks to choose from, each in any size and with any name.</p>
+          <p className="muted">{looks(template).toLocaleString('en')} looks to choose from, each in any size and with any name. Roads you have joined stay joined.</p>
           <button className="primary" onClick={() => void useStudio.getState().surprise(id)}>Surprise me</button>
         </section>
       )}
@@ -252,7 +258,7 @@ function ProjectSettings() {
   const capacity = useStudio((s) => s.summary?.capacity ?? 0)
   const { setShared, settings, select } = useStudio.getState()
   const of = (id: string) => templates.find((t) => t.model_id === id)
-  const first = design.modules.find((m) => of(m.template_id)?.category === 'track')
+  const first = design.modules.find((m) => !isBuilding(of(m.template_id)))
   const shared = Object.entries((first && of(first.template_id))?.parameters ?? {}).filter(([, s]) => 'shared' in s && s.shared)
   const sharedControl = ([name, spec]: [string, ParamSpec]) => (
     <ParamControl key={name} spec={spec} value={first!.params[name]} onChange={(v) => setShared(name, Number(v))} />

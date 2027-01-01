@@ -11,7 +11,7 @@
   "group": "Curves",
   "description": "Shifts the track sideways.",
   "generator": "s_curve",
-  "connection_standard": "MCS-2",
+  "connection_standard": "MCS-3",
   "parameters": {
     "radius": {
       "type": "number",

@@ -11,7 +11,7 @@
   "group": "Junctions",
   "description": "Two lanes become one.",
   "generator": "merge",
-  "connection_standard": "MCS-2",
+  "connection_standard": "MCS-3",
   "parameters": {
     "angle": {
       "type": "number",

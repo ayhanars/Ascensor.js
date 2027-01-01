@@ -19,6 +19,7 @@ from .sweep import Frame, Path, sweep
 
 BASE = MCS.base_thickness
 OVERCUT = 1.0
+FLAT_END = 11.0  # level road at both ends of a slope: the hook of the next piece reaches in this far
 MIN_PIECE = 2 * (MCS.key_half_length + 3)  # room for the pockets of both ends
 
 
@@ -56,7 +57,8 @@ class Module:
     info: dict = field(default_factory=dict)  # facts used by design checks
     grid: Any = None  # a garage.Grid, for modules made of compartments
     parts: Callable[[float], list[Item]] | None = None  # for a given fit; None if it's a single body
-    preview: Callable[[], list[tuple[str, m3.Manifold]]] | None = None  # coloured bodies, to show on screen
+    preview: Callable[[], list[tuple[str, m3.Manifold]]] | None = None  # coloured bodies, to show on screen; the first has the joints
+    joined: bool = False  # parts() already has the joints, and only the built-in ones
 
 
 # ---------------------------------------------------------------- sections
@@ -213,7 +215,7 @@ def curve(p: dict) -> Module:
 
     def bank(s: float) -> float:
         # Flat at both ends so it meets ordinary track without a step.
-        return math.atan(math.tan(lean) * smoothstep(min(s, length - s) / (length * 0.35)))
+        return math.atan(math.tan(lean) * smoothstep((min(s, length - s) - FLAT_END) / max(1, (length - 2 * FLAT_END) * 0.35)))
 
     path = Path([(length, 1 / r)], level(deck(p)), bank, flat=False)
     return two_ended(path, p, info={"radius": r})
@@ -241,16 +243,18 @@ def chicane(p: dict) -> Module:
 
 def ramp(p: dict) -> Module:
     z0, h, length = deck(p), p["height"], p["length"]
-    path = Path([(length, 0)], lambda s: z0 + h * smoothstep(s / length), flat=False)
-    return two_ended(path, p, info={"crest_radius": length**2 / (6 * h), "slope": math.degrees(math.atan(1.5 * h / length))})
+    run = length - 2 * FLAT_END
+    path = Path([(length, 0)], lambda s: z0 + h * smoothstep((s - FLAT_END) / run), flat=False)
+    return two_ended(path, p, info={"crest_radius": run**2 / (6 * h)})
 
 
 def jump(p: dict) -> Module:
     z0, h, slope = deck(p), p["height"], math.tan(math.radians(p["incline"]))
     ease = min(80.0, 2 * h / slope)
-    length = ease + (h - ease * slope / 2) / slope
+    length = FLAT_END + ease + (h - ease * slope / 2) / slope
 
     def z(s: float) -> float:
+        s = max(0.0, s - FLAT_END)
         return z0 + (slope * s * s / (2 * ease) if s < ease else slope * (s - ease / 2))
 
     # Only the entry connects; the far end is the take-off lip.
@@ -260,10 +264,10 @@ def jump(p: dict) -> Module:
 
 def landing(p: dict) -> Module:
     z0, slope, length = deck(p), math.tan(math.radians(p["incline"])), p["length"]
-    ease = length / 2
+    ease = (length - FLAT_END) / 2
 
     def z(s: float) -> float:
-        left = length - s
+        left = max(0.0, length - FLAT_END - s)
         return z0 + (slope * left * left / (2 * ease) if left < ease else slope * (left - ease / 2))
 
     path = Path([(length, 0)], z, flat=False)
@@ -272,11 +276,12 @@ def landing(p: dict) -> Module:
 
 def _bump(p: dict, h: float) -> Path:
     z0, length = deck(p), p["length"]
-    return Path([(length, 0)], lambda s: z0 + h * (1 - math.cos(2 * math.pi * s / length)) / 2, flat=False)
+    run = length - 2 * FLAT_END
+    return Path([(length, 0)], lambda s: z0 + h * (1 - math.cos(2 * math.pi * min(max((s - FLAT_END) / run, 0), 1))) / 2, flat=False)
 
 
 def hill(p: dict) -> Module:
-    r = p["length"] ** 2 / (2 * math.pi**2 * p["height"])
+    r = (p["length"] - 2 * FLAT_END) ** 2 / (2 * math.pi**2 * p["height"])
     return two_ended(_bump(p, p["height"]), p, info={"crest_radius": r})
 
 
@@ -285,7 +290,7 @@ def dip(p: dict) -> Module:
         raise ParameterError(
             "elevation", f"A {p['depth']:g} mm dip has to start at least {p['depth']:g} mm above the ground."
         )
-    r = p["length"] ** 2 / (2 * math.pi**2 * p["depth"])
+    r = (p["length"] - 2 * FLAT_END) ** 2 / (2 * math.pi**2 * p["depth"])
     return two_ended(_bump(p, -p["depth"]), p, info={"crest_radius": r})
 
 

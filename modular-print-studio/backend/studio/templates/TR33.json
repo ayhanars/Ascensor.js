@@ -1,39 +1,68 @@
 {
-  "model_id": "TR24",
-  "name": "Gas Station",
+  "model_id": "TR33",
+  "name": "Repair Shop",
   "category": "track",
   "tier": "free",
   "icon": {
-    "path": "M4 12H28M7 12V34M25 12V34M4 34H36M13 34V24H19V34M31 34V18L35 22V30",
+    "path": "M5 32V14L13 8V14L21 8V14L29 8V14L35 10V32M10 32V20H18V32M22 32V20H30V32M2 32H38",
     "filled": false
   },
   "version": "1.0",
-  "group": "Shops & buildings",
-  "description": "Pumps under a canopy, with a small shop behind.",
-  "generator": "roadside",
-  "connection_standard": "MCS-2",
+  "group": "Drive-through buildings",
+  "description": "Two lanes through one workshop.",
+  "generator": "roadhouse",
+  "connection_standard": "MCS-3",
   "parameters": {
     "sign": {
       "type": "text",
       "label": "Name on the sign",
-      "default": "GAS",
+      "default": "REPAIR",
       "max_length": 20
     },
-    "front": {
+    "building": {
       "type": "choice",
-      "label": "Front",
-      "default": "shop",
+      "label": "Building",
+      "default": "hall",
       "options": [
-        "shop",
-        "showroom",
-        "drive-in",
-        "house"
+        "canopy",
+        "hall"
+      ]
+    },
+    "lanes": {
+      "type": "number",
+      "label": "Lanes",
+      "default": 2,
+      "min": 1,
+      "max": 2,
+      "step": 1,
+      "unit": "count"
+    },
+    "side_roads": {
+      "type": "choice",
+      "label": "Side roads",
+      "default": "none",
+      "options": [
+        "none",
+        "left",
+        "right",
+        "both"
+      ]
+    },
+    "equipment": {
+      "type": "choice",
+      "label": "On the islands",
+      "default": "nothing",
+      "options": [
+        "nothing",
+        "pumps",
+        "brushes",
+        "booths"
       ]
     },
     "roof": {
       "type": "choice",
-      "label": "Roof",
-      "default": "flat",
+      "label": "Roof of a hall",
+      "default": "sawtooth",
       "options": [
         "flat",
         "gable",
@@ -42,38 +71,9 @@
         "sawtooth"
       ]
     },
-    "floors": {
-      "type": "number",
-      "label": "Floors",
-      "default": 1,
-      "min": 1,
-      "max": 3,
-      "step": 1,
-      "unit": "count"
-    },
-    "outside": {
-      "type": "choice",
-      "label": "In front",
-      "default": "pumps",
-      "options": [
-        "nothing",
-        "parking",
-        "trees",
-        "pumps"
-      ]
-    },
-    "canopy": {
-      "type": "choice",
-      "label": "Canopy",
-      "default": "yes",
-      "options": [
-        "no",
-        "yes"
-      ]
-    },
     "windows": {
       "type": "choice",
-      "label": "Windows",
+      "label": "Windows of a hall",
       "default": "square",
       "options": [
         "square",
@@ -81,10 +81,19 @@
         "round"
       ]
     },
+    "upstairs": {
+      "type": "number",
+      "label": "Floors above a hall",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "unit": "count"
+    },
     "colors": {
       "type": "choice",
       "label": "Colours on screen",
-      "default": "red",
+      "default": "green",
       "options": [
         "classic",
         "red",
@@ -97,45 +106,27 @@
     "length": {
       "type": "number",
       "label": "Length",
-      "default": 150,
-      "min": 90,
+      "default": 140,
+      "min": 60,
       "max": 220,
       "step": 1,
       "unit": "mm"
     },
-    "building_width": {
+    "clear_height": {
       "type": "number",
-      "label": "Building width",
-      "default": 110,
-      "min": 54,
-      "max": 200,
-      "step": 1,
-      "unit": "mm"
-    },
-    "building_depth": {
-      "type": "number",
-      "label": "Building depth",
-      "default": 32,
-      "min": 30,
-      "max": 120,
-      "step": 1,
-      "unit": "mm"
-    },
-    "forecourt": {
-      "type": "number",
-      "label": "Space in front",
-      "default": 60,
-      "min": 20,
-      "max": 80,
-      "step": 1,
-      "unit": "mm"
-    },
-    "floor_height": {
-      "type": "number",
-      "label": "Floor height",
+      "label": "Height for cars",
       "default": 50,
-      "min": 40,
-      "max": 70,
+      "min": 30,
+      "max": 90,
+      "step": 1,
+      "unit": "mm"
+    },
+    "island": {
+      "type": "number",
+      "label": "Island width",
+      "default": 16,
+      "min": 14,
+      "max": 40,
       "step": 1,
       "unit": "mm",
       "advanced": true

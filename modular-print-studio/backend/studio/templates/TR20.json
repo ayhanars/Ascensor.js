@@ -11,7 +11,7 @@
   "group": "Structures",
   "description": "A straight with an engraved finish line.",
   "generator": "finish_line",
-  "connection_standard": "MCS-2",
+  "connection_standard": "MCS-3",
   "parameters": {
     "length": {
       "type": "number",

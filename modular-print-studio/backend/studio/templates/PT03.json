@@ -1,0 +1,92 @@
+{
+  "model_id": "PT03",
+  "name": "Road Tower",
+  "category": "tower",
+  "tier": "free",
+  "icon": {
+    "path": "M5 33H35M5 24H35M5 15H35M5 33C36 33 4 24 35 24M5 24C36 24 4 15 35 15M8 15V7M32 15V7",
+    "filled": false
+  },
+  "version": "1.0",
+  "group": "Towers",
+  "description": "Drive in from the road, climb past the parking bays, and drive out at the top.",
+  "generator": "road_tower",
+  "connection_standard": "MCS-3",
+  "parameters": {
+    "turns": {
+      "type": "number",
+      "label": "Times around",
+      "default": 2,
+      "min": 1,
+      "max": 5,
+      "step": 1,
+      "unit": "count"
+    },
+    "bays": {
+      "type": "number",
+      "label": "Bays per deck",
+      "default": 2,
+      "min": 2,
+      "max": 3,
+      "step": 1,
+      "unit": "count"
+    },
+    "storey": {
+      "type": "number",
+      "label": "Space between storeys",
+      "default": 48,
+      "min": 36,
+      "max": 80,
+      "step": 4,
+      "unit": "mm"
+    },
+    "bay_length": {
+      "type": "number",
+      "label": "Bay length",
+      "default": 80,
+      "min": 40,
+      "max": 200,
+      "step": 1,
+      "unit": "mm"
+    },
+    "width": {
+      "type": "number",
+      "label": "Track width",
+      "default": 60,
+      "min": 40,
+      "max": 120,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_height": {
+      "type": "number",
+      "label": "Side wall height",
+      "default": 8,
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_thickness": {
+      "type": "number",
+      "label": "Side wall thickness",
+      "default": 2.4,
+      "min": 1.2,
+      "max": 5,
+      "step": 0.2,
+      "unit": "mm",
+      "shared": true,
+      "advanced": true
+    }
+  },
+  "connections": {
+    "a": "standard_track",
+    "b": "standard_track"
+  },
+  "export_formats": [
+    "stl",
+    "3mf"
+  ]
+}

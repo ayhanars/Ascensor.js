@@ -68,6 +68,12 @@ def _parts_page(c: canvas.Canvas, name: str, result: Result) -> None:
     c.showPage()
 
 
+HOOK_STEPS = [
+    "Put the first piece on a flat surface.",
+    "Hold the next piece just above it, so that each hook is over the slot opposite.",
+    "Press it straight down until both roads are level. Nothing else is needed, and no glue.",
+    "To take a piece out, lift it straight up.",
+]
 TRACK_STEPS = [
     "Turn two neighbouring pieces upside down and push their ends together.",
     "Press one key into each of the two I-shaped pockets that cross the joint.",
@@ -88,11 +94,18 @@ TOWER_STEPS = [
 ]
 
 
-SHOP_STEPS = [
-    "Set the walls of the building into the groove on its plot, doors towards the road.",
-    "Drop the roof onto the step inside the top of the walls.",
-    "Put the canopy, if there is one, onto the pegs of its posts.",
-    "Press the sign into the recess above the doors. A drop of glue keeps it there.",
+BUILDING_STEPS = [
+    "Join the base to the road like any other piece.",
+    "Halls: set the walls into the groove on the islands, then drop the roof into the top of the walls.",
+    "Canopies: lower the canopy onto the pegs of the posts.",
+    "Nothing needs glue, so you can lift the roof off to reach the cars.",
+]
+ROAD_TOWER_STEPS = [
+    "Put the entrance deck down. Its closed end is on the left when you look in through the gate.",
+    "Work in the direction cars drive: two turns, a deck, two turns, a deck. Each has a hook for the next.",
+    "The first time around, put the legs under the parts that start off the ground: shortest legs first.",
+    "From then on every part stands on the pegs of the same part below it.",
+    "The top deck, with the second gate, goes on last. Connect a raised road to it.",
 ]
 
 
@@ -105,6 +118,29 @@ def _steps_page(c: canvas.Canvas, title: str, intro: str, steps: list[str]) -> N
         c.setFont("Guide", 10)
         c.drawString(MARGIN + 20, y, text)
         y -= 20
+    c.showPage()
+
+
+def _hook_page(c: canvas.Canvas, steps: list[str]) -> None:
+    y = _heading(c, "How track pieces join", "Every end has one hook and one slot, so any end fits any other.")
+    for i, text in enumerate(steps, 1):
+        c.setFillColor(INK)
+        c.setFont("GuideBold", 11)
+        c.drawString(MARGIN, y, f"{i}.")
+        c.setFont("Guide", 10)
+        c.drawString(MARGIN + 20, y, text)
+        y -= 20
+    # From above, just before the right piece goes down.
+    s, x0, y0 = 3.2, MARGIN + 30, y - 250
+    left = [(0, 0), (60, 0), (60, 15.5), (55, 15.5), (55, 12), (50, 12), (50, 27), (55, 27), (55, 23.5), (60, 23.5), (60, 36), (65, 36), (65, 32.5), (70, 32.5), (70, 47.5), (65, 47.5), (65, 44), (60, 44), (60, 60), (0, 60)]
+    c.setStrokeColor(INK)
+    for color, points in ((COLORS[0], left), (COLORS[1], [(146 - px, 60 - py) for px, py in left])):
+        path = c.beginPath()
+        for i, (px, py) in enumerate(points):
+            (path.lineTo if i else path.moveTo)(x0 + px * s, y0 + py * s)
+        path.close()
+        c.setFillColor(color)
+        c.drawPath(path, fill=1)
     c.showPage()
 
 
@@ -142,7 +178,7 @@ def _joint_page(c: canvas.Canvas, title: str, steps: list[str]) -> None:
     c.showPage()
 
 
-ON_TOP = ("_cover", "_building", "_roof", "_canopy", "_sign")  # would hide what is under them
+ON_TOP = ("_cover", "_building", "_roof", "_canopy", "_leg")  # would hide what is under them
 
 
 def _is_cover(p, result: Result) -> bool:
@@ -179,7 +215,7 @@ def _front_page(c: canvas.Canvas, result: Result, wall: tuple) -> None:
 
 
 def _plan_page(c: canvas.Canvas, result: Result) -> None:
-    top = _heading(c, "Layout from above", "Numbers match the parts list. An orange dot marks a joint: two keys underneath.")
+    top = _heading(c, "Layout from above", "Numbers match the parts list. An orange dot marks a joint.")
     placed = [p for p in result.placed if p.front is None and not _is_cover(p, result)]
     outlines = [[np.asarray(poly) for poly in p.solid.project().to_polygons()] for p in placed]
     pts = np.concatenate([poly for polys in outlines for poly in polys])
@@ -227,12 +263,18 @@ def assembly_guide(name: str, design: Design, result: Result) -> bytes:
     _parts_page(c, name, result)
     if result.joints:
         slides = any(m.template_id == "TR23" for m in design.modules)
-        _joint_page(c, "How track pieces join", [ADJUSTABLE_STEP, *TRACK_STEPS] if slides else TRACK_STEPS)
+        if design.mcs_version == "MCS-3":
+            _hook_page(c, [ADJUSTABLE_STEP, *HOOK_STEPS] if slides else HOOK_STEPS)
+        else:
+            _joint_page(c, "How track pieces join", [ADJUSTABLE_STEP, *TRACK_STEPS] if slides else TRACK_STEPS)
     kinds = {templates.get(m.template_id, m.template_version)["category"] for m in design.modules}
-    if "tower" in kinds:
+    made = {templates.get(m.template_id, m.template_version)["generator"] for m in design.modules}
+    if "road_tower" in made:
+        _steps_page(c, "How the road tower goes together", "Everything lifts off again.", ROAD_TOWER_STEPS)
+    if "parking_tower" in made:
         _steps_page(c, "How towers stack", "Levels lift off again, so you can add more later.", TOWER_STEPS)
-    if any(templates.get(m.template_id, m.template_version)["generator"] == "roadside" for m in design.modules):
-        _steps_page(c, "How shops go together", "Buildings of the same width and depth fit each other's plots.", SHOP_STEPS)
+    if "roadhouse" in made:
+        _steps_page(c, "How buildings go together", "Cars drive in at one end and out at the other.", BUILDING_STEPS)
     if "garage" in kinds:
         _joint_page(c, "How garages join", GRID_STEPS)
     if any(p.front is None and not _is_cover(p, result) for p in result.placed):

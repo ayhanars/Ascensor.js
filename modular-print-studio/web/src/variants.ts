@@ -1,21 +1,26 @@
-// How the shops beside the track look on screen, and random new ones.
+// How drive-through buildings and road towers look on screen, and random new buildings.
 
 import type { Params, Template } from './types'
 
 /** Screen colours per part. Every part also prints on its own, so each can have its own filament. */
-const COMMON = { plot: '#8f979f', posts: '#e8ebee', pumps: '#e8ebee', trees: '#3f9a57', canopy: '#f4f5f6', sign: '#f4f5f6' }
+const COMMON = { plot: '#8f979f', posts: '#e8ebee', pumps: '#e8ebee', canopy: '#f4f5f6' }
 const PALETTES: Record<string, Record<string, string>> = {
-  classic: { ...COMMON, building: '#ead9b8', roof: '#b5543a', sign: '#3b4a5a', letters: '#ffffff' },
+  classic: { ...COMMON, building: '#ead9b8', roof: '#b5543a', letters: '#3b4a5a' },
   red: { ...COMMON, building: '#f1efe9', roof: '#c8352e', canopy: '#d63a32', letters: '#c8352e' },
   blue: { ...COMMON, building: '#dfe8f0', roof: '#2b62a8', canopy: '#2f6fc0', letters: '#2b62a8' },
   green: { ...COMMON, building: '#eef0e2', roof: '#3b8256', canopy: '#3f9362', letters: '#2f7a4c' },
-  yellow: { ...COMMON, building: '#f6d978', roof: '#4a4f57', canopy: '#f2b61f', sign: '#33383f', letters: '#ffd24a' },
-  night: { ...COMMON, plot: '#5b626b', building: '#434b57', roof: '#242a33', canopy: '#242a33', sign: '#1b2027', letters: '#3fd6e0' },
+  yellow: { ...COMMON, building: '#f6d978', roof: '#4a4f57', canopy: '#f2b61f', letters: '#33383f' },
+  night: { ...COMMON, plot: '#5b626b', building: '#434b57', roof: '#242a33', canopy: '#242a33', letters: '#3fd6e0' },
 }
+/** Canopies share their colour with the letters' background, so the letters turn white there. */
+const ON_CANOPY: Record<string, string> = { classic: '#3b4a5a', yellow: '#33383f', night: '#3fd6e0' }
+const TOWER = { deck: '#18b0a4', turn: '#ffb02e', leg: '#8f979f' }
 
 /** One red, green and blue value per point, or null for a piece in a single colour. */
 export function paint(tones: [string, number][], params: Params, rgb: (hex: string) => number[]): Float32Array | null {
-  const palette = PALETTES[String(params.colors)]
+  let palette: Record<string, string> | undefined = PALETTES[String(params.colors)]
+  if (palette && params.building === 'canopy') palette = { ...palette, letters: ON_CANOPY[String(params.colors)] ?? '#ffffff' }
+  if (!palette && tones.some(([t]) => t === 'turn')) palette = TOWER
   if (!palette) return null
   const out = new Float32Array(3 * tones.reduce((sum, [, n]) => sum + n, 0))
   let at = 0
@@ -26,40 +31,50 @@ export function paint(tones: [string, number][], params: Params, rgb: (hex: stri
   return out
 }
 
-export const isShop = (t?: Template) => t?.generator === 'roadside'
+export const isRoadhouse = (t?: Template) => t?.generator === 'roadhouse'
+/** Settings that do nothing for an open canopy. */
+export const HALL_ONLY = ['roof', 'windows', 'upstairs']
 
 interface Limits {
-  car: { length: number; height: number }
+  car: { width: number; height: number }
   bed: number[] // room on the print bed: x, y, z
+  joined: boolean // roads are joined to it, so its lanes and side roads stay
 }
-const between = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n))
 
 /** Every choice at random. Keeps the name, and the sizes too unless the new look needs others to work or to fit the printer. */
-export function surprise(t: Template, now: Params, { car, bed }: Limits, random = Math.random): Params {
+export function surprise(t: Template, now: Params, { car, bed, joined }: Limits, random = Math.random): Params {
   const size = (name: string) => Number(now[name])
+  const pick = <T>(from: readonly T[]) => from[Math.floor(random() * from.length)]
+  const width = size('width')
+  const flat = Math.min(bed[0], bed[1])
   let out = now
-  for (let attempt = 0; attempt < 40; attempt++) {
+  for (let attempt = 0; attempt < 60; attempt++) {
     out = { ...now }
-    for (const [name, spec] of Object.entries(t.parameters)) if (spec.type === 'choice') out[name] = spec.options[Math.floor(random() * spec.options.length)]
-    const inside = out.front === 'drive-in'
-    // Room for the car under the canopy, or through the doors.
-    const over = out.canopy === 'yes' ? 22 : inside ? 17 : 0
-    const tall = over ? Math.min(70, Math.max(Math.ceil(car.height + over), size('floor_height'))) : size('floor_height')
-    out.floor_height = tall
-    const most = between(1 + Math.floor((bed[2] - 7 - tall) / (0.75 * tall)), 1, 3)
-    out.floors = 1 + Math.floor(random() * most)
-    // The plot has to fit the bed: give up space in front first, then the building's depth.
-    const room = Math.min(bed[0], bed[1]) - size('width') - 2 * size('wall_thickness') - 4
-    const leastFront = out.canopy === 'yes' || out.outside === 'pumps' ? 40 : 20
-    const leastDepth = inside ? Math.ceil(car.length + 6) : 30
-    const depth = between(size('building_depth'), leastDepth, Math.max(leastDepth, Math.floor(room - leastFront)))
-    const front = between(size('forecourt'), leastFront, Math.max(leastFront, Math.floor(room - depth)))
-    Object.assign(out, { building_depth: Math.min(120, depth), forecourt: front })
-    if (depth + front <= room && depth <= 120) break
+    for (const [name, spec] of Object.entries(t.parameters)) if (spec.type === 'choice') out[name] = pick(spec.options)
+    out.lanes = pick([1, 2])
+    if (joined) Object.assign(out, { lanes: now.lanes, side_roads: now.side_roads })
+    // Doors slope at the top, so a wide road needs a higher one for the same car.
+    const hall = out.building === 'hall'
+    const least = Math.ceil(hall ? Math.max(width / 2, car.height + 3 + car.width / 2 - 10, car.height + 3) : car.height + 2)
+    const clear = Math.min(90, Math.max(least, size('clear_height')))
+    out.clear_height = clear
+    out.upstairs = Math.floor(random() * (1 + Math.min(2, Math.max(0, Math.floor((bed[2] - clear - 16) / 34)))))
+    // The joints stick out 10 mm at every road.
+    const sides = { none: 0, left: 1, right: 1, both: 2 }[String(out.side_roads)]!
+    const island = size('island')
+    const across = Number(out.lanes) * (width + island) + island + 10 * sides
+    const shortest = Math.max(60, sides ? width + 56 : 60)
+    out.length = Math.max(shortest, Math.min(size('length'), Math.floor(flat - 20)))
+    if (across <= flat && Number(out.length) + 20 <= flat) break
   }
   return out
 }
 
-/** How many looks the choices of a template give, before sizes and names. Colours don't count: they are only for the screen. */
-export const looks = (t: Template) =>
-  Object.entries(t.parameters).reduce((n, [name, s]) => n * (s.type === 'choice' && name !== 'colors' ? s.options.length : s.type === 'number' && s.unit === 'count' ? s.max - s.min + 1 : 1), 1)
+/** How many different buildings the choices give, before sizes, names and colours. */
+export function looks(t: Template): number {
+  const many = (name: string) => {
+    const s = t.parameters[name]
+    return s.type === 'choice' ? s.options.length : s.type === 'number' ? s.max - s.min + 1 : 1
+  }
+  return many('side_roads') * many('equipment') * many('lanes') * (1 + HALL_ONLY.reduce((n, name) => n * many(name), 1))
+}

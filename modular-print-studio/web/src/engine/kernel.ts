@@ -41,7 +41,7 @@ export async function loadKernel(options?: { locateFile: () => string }): Promis
   kernel.setup()
   K = kernel
   // Every operation returns a new object that JavaScript can't collect.
-  const methods = ['translate', 'rotate', 'add', 'subtract', 'intersect', 'project', 'hull', 'simplify', 'decompose'] as const
+  const methods = ['translate', 'rotate', 'add', 'subtract', 'intersect', 'project', 'hull', 'simplify', 'decompose', 'trimByPlane'] as const
   for (const Class of [K.Manifold, K.CrossSection]) {
     const proto = Class.prototype as unknown as Record<string, (...a: unknown[]) => unknown>
     for (const name of methods) {
@@ -55,6 +55,7 @@ export const cube = (x: number, y: number, z: number): Solid => own(K.Manifold.c
 export const cylinder = (h: number, r: number, segments: number, top = r): Solid => own(K.Manifold.cylinder(h, r, top, segments))
 export const union = (all: Solid[]): Solid => own(K.Manifold.union(all))
 export const hull = (points: [number, number, number][]): Solid => own(K.Manifold.hull(points))
+export const hullOf = (solids: Solid[]): Solid => own(K.Manifold.hull(solids))
 export const outline = (points: Vec2[]): CrossSection => own(new K.CrossSection([points]))
 export const extrude = (shape: CrossSection, height: number): Solid => own(K.Manifold.extrude(shape, height))
 export function fromMesh(verts: Float64Array, tris: number[]): Solid {

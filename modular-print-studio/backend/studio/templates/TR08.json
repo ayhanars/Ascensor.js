@@ -11,7 +11,7 @@
   "group": "Hills & ramps",
   "description": "A gentle climb. Turn it around to go down.",
   "generator": "ramp",
-  "connection_standard": "MCS-2",
+  "connection_standard": "MCS-3",
   "parameters": {
     "height": {
       "type": "number",

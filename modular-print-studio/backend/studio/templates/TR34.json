@@ -1,17 +1,17 @@
 {
-  "model_id": "TR29",
+  "model_id": "TR34",
   "name": "Fire Station",
   "category": "track",
   "tier": "free",
   "icon": {
-    "path": "M6 34V6H34V34ZM10 34V22H18V34M22 34V22H30V34M12 12H16M24 12H28",
+    "path": "M6 32V6H34V32M10 32V20H18V32M22 32V20H30V32M2 32H38M12 12H16M24 12H28",
     "filled": false
   },
   "version": "1.0",
-  "group": "Shops & buildings",
-  "description": "Two bays with rooms above.",
-  "generator": "roadside",
-  "connection_standard": "MCS-2",
+  "group": "Drive-through buildings",
+  "description": "Two lanes through, with rooms above.",
+  "generator": "roadhouse",
+  "connection_standard": "MCS-3",
   "parameters": {
     "sign": {
       "type": "text",
@@ -19,20 +19,49 @@
       "default": "FIRE",
       "max_length": 20
     },
-    "front": {
+    "building": {
       "type": "choice",
-      "label": "Front",
-      "default": "drive-in",
+      "label": "Building",
+      "default": "hall",
       "options": [
-        "shop",
-        "showroom",
-        "drive-in",
-        "house"
+        "canopy",
+        "hall"
+      ]
+    },
+    "lanes": {
+      "type": "number",
+      "label": "Lanes",
+      "default": 2,
+      "min": 1,
+      "max": 2,
+      "step": 1,
+      "unit": "count"
+    },
+    "side_roads": {
+      "type": "choice",
+      "label": "Side roads",
+      "default": "none",
+      "options": [
+        "none",
+        "left",
+        "right",
+        "both"
+      ]
+    },
+    "equipment": {
+      "type": "choice",
+      "label": "On the islands",
+      "default": "nothing",
+      "options": [
+        "nothing",
+        "pumps",
+        "brushes",
+        "booths"
       ]
     },
     "roof": {
       "type": "choice",
-      "label": "Roof",
+      "label": "Roof of a hall",
       "default": "flat",
       "options": [
         "flat",
@@ -42,44 +71,24 @@
         "sawtooth"
       ]
     },
-    "floors": {
-      "type": "number",
-      "label": "Floors",
-      "default": 2,
-      "min": 1,
-      "max": 3,
-      "step": 1,
-      "unit": "count"
-    },
-    "outside": {
-      "type": "choice",
-      "label": "In front",
-      "default": "nothing",
-      "options": [
-        "nothing",
-        "parking",
-        "trees",
-        "pumps"
-      ]
-    },
-    "canopy": {
-      "type": "choice",
-      "label": "Canopy",
-      "default": "no",
-      "options": [
-        "no",
-        "yes"
-      ]
-    },
     "windows": {
       "type": "choice",
-      "label": "Windows",
+      "label": "Windows of a hall",
       "default": "tall",
       "options": [
         "square",
         "tall",
         "round"
       ]
+    },
+    "upstairs": {
+      "type": "number",
+      "label": "Floors above a hall",
+      "default": 1,
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "unit": "count"
     },
     "colors": {
       "type": "choice",
@@ -97,45 +106,27 @@
     "length": {
       "type": "number",
       "label": "Length",
-      "default": 124,
-      "min": 90,
+      "default": 140,
+      "min": 60,
       "max": 220,
       "step": 1,
       "unit": "mm"
     },
-    "building_width": {
+    "clear_height": {
       "type": "number",
-      "label": "Building width",
-      "default": 104,
-      "min": 54,
-      "max": 200,
-      "step": 1,
-      "unit": "mm"
-    },
-    "building_depth": {
-      "type": "number",
-      "label": "Building depth",
-      "default": 81,
+      "label": "Height for cars",
+      "default": 50,
       "min": 30,
-      "max": 120,
+      "max": 90,
       "step": 1,
       "unit": "mm"
     },
-    "forecourt": {
+    "island": {
       "type": "number",
-      "label": "Space in front",
-      "default": 20,
-      "min": 20,
-      "max": 80,
-      "step": 1,
-      "unit": "mm"
-    },
-    "floor_height": {
-      "type": "number",
-      "label": "Floor height",
-      "default": 52,
-      "min": 40,
-      "max": 70,
+      "label": "Island width",
+      "default": 16,
+      "min": 14,
+      "max": 40,
       "step": 1,
       "unit": "mm",
       "advanced": true

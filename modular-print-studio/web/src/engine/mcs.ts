@@ -14,8 +14,10 @@ export const MCS = {
   neckHalfLength: 5,
   keyHalfLength: 10,
 }
+/** MCS-3 has hooks and slots in the pieces themselves; the older ones use loose keys. */
+export const builtIn = (standard: Design['mcs_version'] = 'MCS-3') => standard === 'MCS-3'
 /** Distance of each key from the centre line. MCS-1 used a quarter of the width. */
-export const keyOffset = (width: number, standard: Design['mcs_version'] = 'MCS-2') => (standard === 'MCS-1' ? width / 4 : 10)
+export const keyOffset = (width: number, standard: Design['mcs_version'] = 'MCS-3') => (standard === 'MCS-1' ? width / 4 : 10)
 export const FIT_PRESETS: Record<string, number> = { tight: 0.1, standard: 0.18, loose: 0.28 }
 
 export function clearanceFor({ preset, custom }: Design['fit']): number {
@@ -43,3 +45,11 @@ export function pockets(x: number, y: number, headingDeg: number, width: number,
   const cutter = pocket(0, 0, 0, clearance)
   return union([-offset, offset].map((o) => cutter.translate([0, o, 0]))).rotate([0, 0, headingDeg]).translate([x, y, 0])
 }
+
+/** The hook of an end face at (x, y) whose outside is towards the heading. */
+export const hook = (x: number, y: number, headingDeg: number, z0: number, z1: number): Solid =>
+  extrude(shape(0), z1 - z0).trimByPlane([1, 0, 0], -1).translate([0, 10, z0]).rotate([0, 0, headingDeg]).translate([x, y, 0])
+
+/** Cutter for the slot of the same face, open at the top and the bottom. */
+export const slot = (x: number, y: number, headingDeg: number, clearance: number, top: number): Solid =>
+  extrude(shape(clearance), top + 50).translate([0, -10, -50]).rotate([0, 0, headingDeg]).translate([x, y, 0])

@@ -5,7 +5,7 @@ import { Box3, ExtrudeGeometry, PerspectiveCamera, Plane, Shape, Vector2, Vector
 import type { OrbitControls as Controls } from 'three-stdlib'
 import { BlueprintCar, carSpots, type Spot } from './Car'
 import { findLinks, toWorld } from './layout'
-import { placed, shapeOf, useStudio } from './store'
+import { isBuilding, placed, shapeOf, useStudio } from './store'
 import type { Design, Piece, Pose, Template } from './types'
 
 export const GROUP_COLORS: Record<string, string> = {
@@ -16,7 +16,7 @@ export const GROUP_COLORS: Record<string, string> = {
   Junctions: '#c07bff',
   Garages: '#5f8bff',
   Towers: '#18b0a4',
-  'Shops & buildings': '#ef6f6c',
+  'Drive-through buildings': '#ef6f6c',
 }
 const DECK = 4 // floor thickness: driving surface = elevation + this
 
@@ -62,7 +62,7 @@ function TrackPiece({ piece, geometry, color, trouble, ghost }: { piece: Piece; 
     if (controls) controls.enabled = true
   }
 
-  // Shops show each part in its own colour.
+  // Buildings on the road show each part in its own colour.
   const painted = geometry.hasAttribute('color') && !trouble && !piece.printed
   return (
     <mesh
@@ -127,23 +127,48 @@ const KEY = new ExtrudeGeometry(
   { depth: 1.9, bevelEnabled: false },
 )
 
-/** Every connector key where it goes, seen through the pieces. */
-function Keys() {
+// A built-in hook, from just inside its own piece to its tip, as in engine/mcs.ts.
+const HOOK = new ExtrudeGeometry(
+  new Shape(([[-1, -4], [5, -4], [5, -7.5], [10, -7.5], [10, 7.5], [5, 7.5], [5, 4], [-1, 4]] as const).map(([x, y]) => new Vector2(x, y))),
+  { depth: 1, bevelEnabled: false },
+)
+
+/** One connector part in orange, seen through the pieces. */
+function Connector({ geometry, lies = 0, height = 1 }: { geometry: BufferGeometry; lies?: number; height?: number }) {
+  return (
+    <mesh geometry={geometry} scale={[1, 1, height]} rotation={[0, 0, lies === 2 ? Math.PI / 2 : 0]} renderOrder={5} raycast={() => null}>
+      <meshBasicMaterial color="#ff6b2c" depthTest={false} transparent />
+      <Edges threshold={20} color="#8f2f05" renderOrder={6} raycast={() => null}>
+        <lineBasicMaterial color="#8f2f05" depthTest={false} transparent />
+      </Edges>
+    </mesh>
+  )
+}
+
+/** Every joint: the hooks that are part of the pieces, and the loose keys of garages and older tracks. */
+function Joints() {
   const keys = useStudio((s) => s.summary?.keys)
+  const hooks = useStudio((s) => s.summary?.hooks)
   const dragging = useStudio((s) => s.drag !== null)
   if (dragging) return null
-  return keys?.map(([x, y, z, turn, lies], i) => (
-    <group key={i} position={[x, y, z]} rotation={[0, 0, turn * RAD]}>
-      <group rotation={lies ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
-        <mesh geometry={KEY} rotation={[0, 0, lies === 2 ? Math.PI / 2 : 0]} renderOrder={5} raycast={() => null}>
-          <meshBasicMaterial color="#ff6b2c" depthTest={false} transparent />
-          <Edges threshold={20} color="#8f2f05" renderOrder={6} raycast={() => null}>
-            <lineBasicMaterial color="#8f2f05" depthTest={false} transparent />
-          </Edges>
-        </mesh>
-      </group>
-    </group>
-  ))
+  return (
+    <>
+      {hooks?.map(([x, y, turn, low, high], i) => (
+        <group key={`h${i}`} position={[x, y, low]} rotation={[0, 0, turn * RAD]}>
+          <group position={[0, 10, 0]}>
+            <Connector geometry={HOOK} height={high - low} />
+          </group>
+        </group>
+      ))}
+      {keys?.map(([x, y, z, turn, lies], i) => (
+        <group key={i} position={[x, y, z]} rotation={[0, 0, turn * RAD]}>
+          <group rotation={lies ? [Math.PI / 2, 0, 0] : [0, 0, 0]}>
+            <Connector geometry={KEY} lies={lies} />
+          </group>
+        </group>
+      ))}
+    </>
+  )
 }
 
 /** Red markers where two ends touch but don't match. */
@@ -205,7 +230,7 @@ function FitView({ car }: { car: boolean }) {
   useEffect(() => {
     const { templates, design } = useStudio.getState()
     // Look at garages and towers from the front, at tracks from above.
-    const upright = design.modules.length > 0 && design.modules.every((m) => templates.find((t) => t.model_id === m.template_id)?.category !== 'track')
+    const upright = design.modules.length > 0 && design.modules.every((m) => isBuilding(templates.find((t) => t.model_id === m.template_id)))
     const box = new Box3()
     for (const m of design.modules) {
       const shape = shapeOf(m)
@@ -299,7 +324,7 @@ export function Scene({ dark, car, joints }: { dark: boolean; car: boolean; join
             )
           )
         })}
-        {joints ? <Keys /> : <OpenEnds />}
+        {joints ? <Joints /> : <OpenEnds />}
         <BadJoints />
         {car && !joints && <ScaleCar dark={dark} />}
       </group>
