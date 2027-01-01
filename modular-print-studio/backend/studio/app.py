@@ -1,6 +1,6 @@
 import hashlib
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Request
@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 
 from . import jobs, mcs, templates
 from .db import Base, ExportJob, Project, Session, engine
-from .design import Design, build, compile_design, summary
+from .design import Design, build, compile_design, shown, summary
 from .errors import ParameterError
 from .export import fit_test, folder_name
 from .printers import PROFILES
@@ -84,17 +84,27 @@ class BuildRequest(BaseModel):
     template_id: str = Field(max_length=16)
     template_version: str = Field("1.0", max_length=16)
     params: dict[str, float | str] = {}
+    mcs_version: Literal["MCS-1", "MCS-2", "MCS-3"] = "MCS-3"
 
 
 def built(req: BuildRequest) -> dict:
     module, solid = build(req.template_id, req.template_version, req.params)
     settings = templates.get(req.template_id, req.template_version)["parameters"]
-    mesh = solid.to_mesh()
+    bodies = shown(module, solid, req.mcs_version)
+    positions, indices, tones, start = [], [], [], 0
+    for tone, body in bodies:
+        mesh = body.to_mesh()
+        points, triangles = np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts)
+        positions.append(points.round(3).ravel())
+        indices.append(triangles.ravel().astype(int) + start)
+        tones.append([tone, len(points)])
+        start += len(points)
     return {
         "params": {k: module.params[k] for k in settings},
         "ports": [vars(p) for p in module.ports],
-        "positions": np.asarray(mesh.vert_properties)[:, :3].round(3).ravel().tolist(),
-        "indices": np.asarray(mesh.tri_verts).ravel().tolist(),
+        "positions": np.concatenate(positions).tolist(),
+        "indices": np.concatenate(indices).tolist(),
+        "tones": tones,  # [name, number of points] for each body, in order
     }
 
 

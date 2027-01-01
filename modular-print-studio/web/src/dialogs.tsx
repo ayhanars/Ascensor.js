@@ -104,7 +104,7 @@ export function PrinterPicker() {
 }
 
 /** What can be started from a number of cars. */
-const BUILDINGS: Record<string, { most: number; cars: string; options: [id: string, name: string, text: string][] }> = {
+const BUILDINGS: Record<string, { most: number; cars: string; options: [id: string, name: string, text: string, most?: number][] }> = {
   garage: {
     most: 200,
     cars: '20',
@@ -115,7 +115,7 @@ const BUILDINGS: Record<string, { most: number; cars: string; options: [id: stri
       ['SG05', 'Wall display', 'Screws to the wall, cars side on'],
     ],
   },
-  tower: { most: 60, cars: '15', options: [['PT01', 'Parking tower', 'Open levels, sized for your cars']] },
+  tower: { most: 60, cars: '15', options: [['PT01', 'Parking tower', 'Open levels that stack on pegs'], ['PT03', 'Road tower', 'Cars drive in, climb and park. Up to 20 cars', 20]] },
 }
 
 export function StartDialog({ onClose, canCancel }: { onClose: () => void; canCancel: boolean }) {
@@ -125,8 +125,8 @@ export function StartDialog({ onClose, canCancel }: { onClose: () => void; canCa
   const [cars, setCars] = useState(building?.cars ?? '20')
   const n = Number(cars)
   const valid = !building || (Number.isInteger(n) && n >= 1 && n <= building.most)
-  const options: [string, string, string, () => Promise<void>][] = building
-    ? building.options.map(([id, name, text]) => [id, name, text, () => startBuilding(id, n)])
+  const options: [string, string, string, () => Promise<void>, number?][] = building
+    ? building.options.map(([id, name, text, most]) => [id, name, text, () => startBuilding(id, n), most])
     : STARTERS.map((s) => [s.id, s.name, s.text, () => start(s.id)])
   return (
     <Dialog title="What do you want to build?" onClose={canCancel ? onClose : undefined} wide>
@@ -155,8 +155,8 @@ export function StartDialog({ onClose, canCancel }: { onClose: () => void; canCa
       )}
       <h3>Choose a starting point</h3>
       <div className="starters">
-        {options.map(([id, name, text, go]) => (
-          <button key={id} disabled={!valid} onClick={() => { onClose(); void go() }}>
+        {options.map(([id, name, text, go, most = Infinity]) => (
+          <button key={id} disabled={!valid || (!!building && n > most)} onClick={() => { onClose(); void go() }}>
             <b>{name}</b>
             <span>{text}</span>
           </button>

@@ -11,7 +11,7 @@
   "group": "Hills & ramps",
   "description": "Down and back up. Needs raised track.",
   "generator": "dip",
-  "connection_standard": "MCS-2",
+  "connection_standard": "MCS-3",
   "parameters": {
     "depth": {
       "type": "number",

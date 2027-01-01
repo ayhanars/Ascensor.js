@@ -11,7 +11,7 @@
   "group": "Curves",
   "description": "A leaning corner that keeps fast cars on track.",
   "generator": "curve",
-  "connection_standard": "MCS-2",
+  "connection_standard": "MCS-3",
   "parameters": {
     "radius": {
       "type": "number",

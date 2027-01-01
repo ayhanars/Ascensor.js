@@ -4,7 +4,7 @@
 
 import wasmUrl from 'manifold-3d/manifold.wasm?url'
 import type { Api } from './api'
-import { build, categoryOf, compile, PRINTERS, resolve, summarise, TEMPLATES, trimCaches } from './engine/design'
+import { build, categoryOf, compile, PRINTERS, resolve, shown, summarise, TEMPLATES, trimCaches } from './engine/design'
 import { fitTest, packageDesign } from './engine/export'
 import { loadKernel, scoped } from './engine/kernel'
 import { FIT_PRESETS } from './engine/mcs'
@@ -139,15 +139,22 @@ export const api: Api = {
   },
   printers: async (): Promise<Printer[]> => PRINTERS,
   fitPresets: async () => FIT_PRESETS,
-  async build(template_id, template_version, params) {
+  async build(template_id, template_version, params, standard) {
     await engine()
     return scoped(() => {
-      const { module, whole } = build({ template_id, template_version, params })
-      const mesh = whole.getMesh()
+      const built = build({ template_id, template_version, params })
       const positions: number[] = []
-      for (let i = 0; i < mesh.numVert; i++) for (let k = 0; k < 3; k++) positions.push(mesh.vertProperties[i * mesh.numProp + k])
+      const indices: number[] = []
+      const tones: [string, number][] = []
+      for (const [tone, body] of shown(built, standard)) {
+        const mesh = body.getMesh()
+        const start = positions.length / 3
+        for (let i = 0; i < mesh.numVert; i++) for (let k = 0; k < 3; k++) positions.push(mesh.vertProperties[i * mesh.numProp + k])
+        for (const i of mesh.triVerts) indices.push(start + i)
+        tones.push([tone, mesh.numVert])
+      }
       const template = TEMPLATES.find((t) => t.model_id === template_id)!
-      return { params: resolve(template, params), ports: module.ports, positions, indices: Array.from(mesh.triVerts) }
+      return { params: resolve(template, params), ports: built.module.ports, positions, indices, tones }
     })
   },
   async validate(design) {

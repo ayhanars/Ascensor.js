@@ -1,0 +1,174 @@
+{
+  "model_id": "TR32",
+  "name": "Drive-Through Diner",
+  "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M5 32V16L12 9H28L35 16V32M14 32V20H26V32M2 32H38M9 20V26M31 20V26",
+    "filled": false
+  },
+  "version": "1.0",
+  "group": "Drive-through buildings",
+  "description": "Drive through, or turn in from the side road.",
+  "generator": "roadhouse",
+  "connection_standard": "MCS-3",
+  "parameters": {
+    "sign": {
+      "type": "text",
+      "label": "Name on the sign",
+      "default": "DINER",
+      "max_length": 20
+    },
+    "building": {
+      "type": "choice",
+      "label": "Building",
+      "default": "hall",
+      "options": [
+        "canopy",
+        "hall"
+      ]
+    },
+    "lanes": {
+      "type": "number",
+      "label": "Lanes",
+      "default": 1,
+      "min": 1,
+      "max": 2,
+      "step": 1,
+      "unit": "count"
+    },
+    "side_roads": {
+      "type": "choice",
+      "label": "Side roads",
+      "default": "right",
+      "options": [
+        "none",
+        "left",
+        "right",
+        "both"
+      ]
+    },
+    "equipment": {
+      "type": "choice",
+      "label": "On the islands",
+      "default": "nothing",
+      "options": [
+        "nothing",
+        "pumps",
+        "brushes",
+        "booths"
+      ]
+    },
+    "roof": {
+      "type": "choice",
+      "label": "Roof of a hall",
+      "default": "hip",
+      "options": [
+        "flat",
+        "gable",
+        "hip",
+        "barrel",
+        "sawtooth"
+      ]
+    },
+    "windows": {
+      "type": "choice",
+      "label": "Windows of a hall",
+      "default": "tall",
+      "options": [
+        "square",
+        "tall",
+        "round"
+      ]
+    },
+    "upstairs": {
+      "type": "number",
+      "label": "Floors above a hall",
+      "default": 0,
+      "min": 0,
+      "max": 2,
+      "step": 1,
+      "unit": "count"
+    },
+    "colors": {
+      "type": "choice",
+      "label": "Colours on screen",
+      "default": "yellow",
+      "options": [
+        "classic",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "night"
+      ]
+    },
+    "length": {
+      "type": "number",
+      "label": "Length",
+      "default": 146,
+      "min": 60,
+      "max": 220,
+      "step": 1,
+      "unit": "mm"
+    },
+    "clear_height": {
+      "type": "number",
+      "label": "Height for cars",
+      "default": 50,
+      "min": 30,
+      "max": 90,
+      "step": 1,
+      "unit": "mm"
+    },
+    "island": {
+      "type": "number",
+      "label": "Island width",
+      "default": 16,
+      "min": 14,
+      "max": 40,
+      "step": 1,
+      "unit": "mm",
+      "advanced": true
+    },
+    "width": {
+      "type": "number",
+      "label": "Track width",
+      "default": 60,
+      "min": 40,
+      "max": 120,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_height": {
+      "type": "number",
+      "label": "Side wall height",
+      "default": 8,
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_thickness": {
+      "type": "number",
+      "label": "Side wall thickness",
+      "default": 2.4,
+      "min": 1.2,
+      "max": 5,
+      "step": 0.2,
+      "unit": "mm",
+      "shared": true,
+      "advanced": true
+    }
+  },
+  "connections": {
+    "a": "standard_track",
+    "b": "standard_track"
+  },
+  "export_formats": [
+    "stl",
+    "3mf"
+  ]
+}

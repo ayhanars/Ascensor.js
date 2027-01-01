@@ -26,12 +26,17 @@ export function carSpots(piece: Piece, template: Template, car: Design['vehicle'
     const inside = { x: p.opening_width / 2 + p.wall_thickness, y: -(4 + reach + 1), z: p.wall_thickness, rotation: across ? 0 : 90 }
     return [inside, { x: width / 2, y: -(4 + p.depth + GAP + car.width / 2), z: 0, rotation: 0 }]
   }
+  if (template.generator === 'road_tower') {
+    // In the first bay of the top deck, nose to the wall.
+    return [{ x: 10 + p.width / 2, y: -(p.width / 2 + p.bay_length - car.length / 2 - 1), z: p.turns * p.storey + 4, rotation: 90 }]
+  }
   if (template.category === 'tower') {
     const inside = { x: 10 + p.bay_width / 2, y: -(2.4 + car.length / 2 + 1), z: 4, rotation: 90 }
     return [inside, { x: width / 2, y: -(p.bay_length + 6.4 + GAP + car.width / 2), z: 0, rotation: 0 }]
   }
   // On the road if the piece is flat, straight and long enough.
-  if (template.group === 'Straights' && p.length >= car.length) return [{ x: p.length / 2, y: 0, z: (p.elevation ?? 0) + 4, rotation: 0 }]
+  const lane = template.generator === 'roadhouse' ? ((1 - p.lanes) / 2) * (p.width + p.island) : 0
+  if (['Straights', 'Drive-through buildings'].includes(template.group) && p.length >= car.length) return [{ x: p.length / 2, y: lane, z: (p.elevation ?? 0) + 4, rotation: 0 }]
   return []
 }
 

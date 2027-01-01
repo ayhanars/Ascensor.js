@@ -20,7 +20,14 @@ export interface ChoiceSpec {
   options: string[]
   advanced?: boolean
 }
-export type ParamSpec = NumberSpec | ChoiceSpec
+export interface TextSpec {
+  type: 'text'
+  label: string
+  default: string
+  max_length: number
+  advanced?: boolean
+}
+export type ParamSpec = NumberSpec | ChoiceSpec | TextSpec
 
 export interface Template {
   model_id: string
@@ -74,7 +81,7 @@ export type FitPreset = 'tight' | 'standard' | 'loose' | 'custom'
 
 export interface Design {
   schema_version: 1
-  mcs_version: 'MCS-1' | 'MCS-2'
+  mcs_version: 'MCS-1' | 'MCS-2' | 'MCS-3'
   printer: {
     profile_id: string
     custom: { x: number; y: number; z: number } | null
@@ -102,6 +109,8 @@ export interface Summary {
   open_ends: number
   /** Every connector key: x, y, z, rotation, and how it lies (0 flat, 1 in a back, 2 upright in a back). */
   keys: [x: number, y: number, z: number, rotation: number, lies: number][]
+  /** Every built-in joint, two hooks each: x, y, rotation, and from which height to which. */
+  hooks: [x: number, y: number, rotation: number, low: number, high: number][]
   capacity: number
   estimate: { grams: number; minutes: number; note: string }
 }

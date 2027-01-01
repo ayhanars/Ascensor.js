@@ -57,11 +57,12 @@ try {
   const names = Object.keys(unzipSync(readFileSync(await file.path())))
   check(file.suggestedFilename() === 'Smoke test.zip', 'the download is named after the project')
   check(names.filter((n) => n.endsWith('.stl')).length >= 5 && names.some((n) => n.endsWith('.3mf')), 'it holds STL and 3MF files')
+  check(!names.some((n) => n.includes('connector_key')), 'and nothing loose to join tracks')
 
-  // Joints: the first track is held by keys, and widths can differ.
+  // Joints: every joint is part of the pieces, and widths can differ.
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByRole('button', { name: 'Show joints' }).click()
-  await page.getByText(/^[1-9]\d* orange keys hold this together/).waitFor()
+  await page.getByText(/^[1-9]\d* joints are built into the pieces/).waitFor()
   await page.getByRole('button', { name: 'Hide joints' }).click()
   await page.getByRole('button', { name: 'Width Change' }).click()
   await page.getByRole('button', { name: 'Straight Track' }).click()
@@ -109,6 +110,37 @@ try {
   const [levels] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save and download' }).click()])
   const floors = Object.keys(unzipSync(readFileSync(await levels.path()))).filter((n) => n.endsWith('.stl')).map((n) => n.split('/').pop())
   check(floors.join() === 'tower_01_parking_tower_x2.stl', `expanding a printed tower gives only the new levels (${floors})`)
+
+  // A road through buildings: a name on the sign, a new look, and every part as its own file.
+  const fresh = async (starter) => {
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.getByRole('button', { name: 'Projects' }).click()
+    await page.getByRole('button', { name: 'New project' }).click()
+    await page.getByRole('button', { name: /^Track/ }).first().click()
+    await page.getByRole('button', { name: starter }).click()
+    await ready()
+  }
+  const download = async () => {
+    await page.getByRole('button', { name: 'Download', exact: true }).click()
+    const [zip] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save and download' }).click()])
+    return Object.keys(unzipSync(readFileSync(await zip.path()))).filter((n) => n.endsWith('.stl'))
+  }
+  await fresh(/^Main street/)
+  await page.locator('.pieces button').nth(4).click()
+  await page.getByLabel('Name on the sign').fill('çay')
+  await page.getByText(/^Signs can use A to Z/).waitFor()
+  await page.getByLabel('Name on the sign').fill('Wash & Go')
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Surprise me' }).click()
+  await ready()
+  check((await page.getByLabel('Name on the sign').inputValue()) === 'Wash & Go', 'a new look keeps the name')
+  const street = await download()
+  check(['gas_station', 'gas_station_canopy', 'car_wash'].every((n) => street.some((s) => s.replace(/(_x\d+)?\.stl$/, '').endsWith(`_${n}`))), `each part of a building is its own file (${street.length})`)
+
+  // A tower on the road: in at the bottom, out at the top.
+  await fresh(/^Tower run/)
+  check((await page.locator('.pieces li').count()) === 4, 'a track leads up a tower and down again')
+  const tower = await download()
+  check(['tower_entrance', 'tower_top', 'tower_leg'].every((n) => tower.some((s) => s.includes(n))) && !tower.some((n) => n.includes('connector_key')), `the road tower prints without keys (${tower.length})`)
   check(problems.length === 0, `no errors on the page ${problems}`)
 } catch (e) {
   await page.screenshot({ path: 'smoke-failure.png' })

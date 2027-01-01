@@ -116,21 +116,21 @@ COUPON_CLEARANCES = [0.05, 0.10, 0.18, 0.28, 0.40]
 def fit_test() -> bytes:
     """A small print that shows which fit setting suits a printer.
 
-    A bar with one connector pocket per clearance, marked with 1-5 dots on the
-    top, and a single key to try in each.
+    A bar with one slot of the track joint per clearance, marked with 1-5 dots,
+    and a single hook to try in each.
     """
-    std, pitch = mcs.CURRENT, 20.0
-    bar = m3.Manifold.cube((pitch * len(COUPON_CLEARANCES), 16, std.base_thickness))
+    height, pitch = mcs.CURRENT.base_thickness, 20.0
+    bar = m3.Manifold.cube((pitch * len(COUPON_CLEARANCES), 20, height))
     cuts = []
     for i, c in enumerate(COUPON_CLEARANCES):
         centre = pitch * (i + 0.5)
-        cuts.append(mcs.pocket(centre, 16, 90, c, std))
+        cuts.append(mcs.slot(centre - 10, 20, 90, c, height + 1))
         for d in range(i + 1):
-            cuts.append(m3.Manifold.cylinder(2, 0.8, 0.8, 16).translate((centre + (d - i / 2) * 2.8, 3, std.base_thickness - 0.6)))
+            cuts.append(m3.Manifold.cylinder(2, 0.8, 0.8, 16).translate((centre + (d - i / 2) * 2.8, 4, height - 0.6)))
     bar = bar - m3.Manifold.batch_boolean(cuts, m3.OpType.Add)
-    key = mcs.key(std).translate((std.key_half_length, std.head_half_width, 0))
-    parts = [Part("fit_test_bar", "Fit test bar", bar, 1), Part("connector_key", "Connector key", key, 1)]
-    text = "MODULAR PRINT STUDIO - FIT TEST\n\nPrint both files flat, exactly as they load. Turn the bar over and push the key\ninto each pocket. Pick the pocket that goes in by hand and stays put.\n\nDots  Gap per side  Setting\n"
+    hook = m3.Manifold.cube((12, 18, 12)) + mcs.hook(12, -1, 0, 0, height)
+    parts = [Part("fit_test_bar", "Fit test bar", bar, 1), Part("fit_test_hook", "Fit test hook", hook, 1)]
+    text = "MODULAR PRINT STUDIO - FIT TEST\n\nPrint both files flat, exactly as they load. Lower the hook into each slot of the\nbar from above. Pick the slot where it goes in by hand and does not rattle.\n\nDots  Gap per side  Setting\n"
     presets = {v: k for k, v in mcs.FIT_PRESETS.items()}
     for i, c in enumerate(COUPON_CLEARANCES, 1):
         text += f"{i}     {c:.2f} mm       {presets.get(c, 'custom').capitalize()}\n"

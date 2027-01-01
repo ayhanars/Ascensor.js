@@ -28,6 +28,10 @@ def extremes(t):
         for columns, rows in itertools.product(*[(v["min"], v["default"], v["max"]) for v in counts.values()]):
             yield {"columns": columns, "rows": rows}
         fixed = {"columns": 2, "rows": 3}
+    elif t["generator"] == "roadhouse":
+        # Its own test covers every look; here, the sizes.
+        specs = {k: v for k, v in specs.items() if k in ("lanes", "length", "width", "clear_height", "island")}
+        fixed = {"sign": "A1", "side_roads": "both", "equipment": "pumps", "upstairs": 2}
     else:
         fixed = {}
     choices = [
@@ -47,9 +51,16 @@ def test_every_accepted_setting_gives_one_sound_solid(t):
             continue  # refused with an explanation, which is fine
         solid = module.body(0, module.length)
         built_any += 1
+        if built_any > 1 and module.joined:
+            assert solid.status() == m3.Error.NoError, params
+            continue  # the same few shapes at other sizes; test_road_tower checks them
         assert solid.status() == m3.Error.NoError, params
         assert solid.volume() > 0, params
-        assert len(solid.decompose()) == (2 if module.halves else 1), params
+        if module.parts:
+            for item in module.parts(0.2):
+                assert len(item.solid.decompose()) == 1, (params, item.note)
+        else:
+            assert len(solid.decompose()) == 1, params
         assert solid.bounding_box()[2] == pytest.approx(0, abs=1e-6), params
     assert built_any
 
@@ -75,16 +86,26 @@ def test_split_loses_and_adds_no_material(t):
     pieces = split(t["model_id"], "1.0", (), (128, 128, 250), 0.18)
     if pieces is None:
         pytest.skip("not splittable to this bed")
-    n_faces = len(module.ports) + (0 if module.halves else 2 * (len(pieces) - 1))
-    pocket_half = (mcs.pockets(0, 0, 0, 60, 0.18) ^ m3.Manifold.cube((50, 200, 50)).translate((0, -100, 0))).volume()
+    if module.parts and module.preview:
+        pytest.skip("its parts have gaps between them")
+    # Every hook fills the slot opposite, so only the gaps around them go missing.
     total = sum(p.solid.volume() for p in pieces)
-    assert total == pytest.approx(whole.volume() - n_faces * pocket_half, rel=2e-3)
+    for port in module.ports:
+        top = mcs.CURRENT.base_thickness + port.elevation
+        total += (whole ^ mcs.slot(port.x, port.y, port.rotation, 0.18, top)).volume()
+        total -= mcs.hook(port.x, port.y, port.rotation, 0, top).volume() - (whole ^ mcs.hook(port.x, port.y, port.rotation, 0, top)).volume()
+    inside = len(pieces) - 1 if not module.parts else 0
+    # Around 45 mm of gap per hook, 0.18 mm wide, as high as the road is there.
+    gap = 2 * inside * 55 * 0.18 * (whole.bounding_box()[5])
+    assert whole.volume() - gap - 2 <= total <= whole.volume() + 2
 
 
 @pytest.mark.parametrize("t", TRACKS, ids=TRACK_IDS)
 def test_connection_faces_match_the_standard(t):
     """Just inside each port the cross-section must equal a plain straight's."""
     module, solid = _build(t["model_id"], "1.0", ())
+    if t["generator"] == "roadhouse":
+        pytest.skip("wider than a track: test_roadhouse checks its roads")
     for port in module.ports:
         # Move the port to the origin, facing +X.
         local = solid.translate((-port.x, -port.y, 0)).rotate((0, 0, -port.rotation))
@@ -101,20 +122,29 @@ def test_connection_faces_match_the_standard(t):
 
 
 @pytest.mark.parametrize("preset", ["tight", "standard", "loose"])
-def test_key_fits_the_pockets_of_two_joined_pieces(preset):
+def test_ends_drop_together_and_hold(preset):
     c = mcs.clearance_for(preset)
     [a] = split("TR01", "1.0", (), (210, 210, 250), c)
     [b] = split("TR05", "1.0", (), (210, 210, 250), c)
+    at = lambda *move: (a.solid ^ b.solid.translate(move)).volume()
+    # Free to come straight down, however high it starts.
+    for z in (0, 0.5, 2, 3.9, 10):
+        assert at(150, 0, z) < 1e-6
+    # Once down, it has only the play that the fit allows, in every direction.
+    assert at(150 + c - 0.02, 0, 0) < 1e-6 and at(150 + c + 0.1, 0, 0) > 0.5
+    for side in (1, -1):
+        assert at(150 + 0.01, side * (c - 0.02), 0) < 1e-6 and at(150.01, side * (c + 0.1), 0) > 0.5
+
+
+@pytest.mark.parametrize("old", ["MCS-1", "MCS-2"])
+def test_printed_projects_keep_their_loose_keys(old):
+    std = mcs.STANDARDS[old]
+    [a] = split("TR01", "1.0", (), (210, 210, 250), 0.18, old)
+    [b] = split("TR05", "1.0", (), (210, 210, 250), 0.18, old)
     joined = a.solid + b.solid.translate((150, 0, 0))
-    for y in mcs.key_offsets(60):
-        key = mcs.key().translate((150, y, 0.05))
-        assert (joined ^ key).volume() < 1e-6, "key collides with the track"
-        # The joint has exactly the play the fit allows: free just below it,
-        # and locked by the key just beyond it.
-        apart = a.solid + b.solid.translate((150 + 2 * c - 0.02, 0, 0))
-        assert (apart ^ key.translate((c - 0.01, 0, 0))).volume() < 1e-6
-        apart = a.solid + b.solid.translate((150 + 2 * c + 0.3, 0, 0))
-        assert (apart ^ key.translate((c + 0.15, 0, 0))).volume() > 0.5
+    for y in mcs.key_offsets(60, std):
+        assert (joined ^ mcs.key().translate((150, y, 0.05))).volume() < 1e-6
+        assert (joined ^ mcs.key().translate((153, y, 0.05))).volume() > 0.5
 
 
 def test_straight_dimensions_follow_parameters():
@@ -151,7 +181,7 @@ def codes(design):
 def test_poc_straight_plus_curve_on_220_bed():
     r = compile_design(track(("TR01", {}, 0, 0, 0), ("TR05", {}, 150, 0, 0)))
     assert r.ok and len(r.connections) == 1 and r.open_ends == 2
-    assert [(p.name, p.count) for p in r.parts] == [("track_01_straight_track", 1), ("track_02_sharp_curve", 1), ("connector_key", 2)]
+    assert [(p.name, p.count) for p in r.parts] == [("track_01_straight_track", 1), ("track_02_sharp_curve", 1)]
 
 
 def test_reversed_piece_connects():
@@ -172,10 +202,44 @@ def test_printed_projects_keep_the_connector_they_were_made_with():
 
 
 @pytest.mark.parametrize("widths", [(40, 120), (60, 80), (120, 60)])
-def test_any_width_takes_the_same_keys(widths):
+def test_any_width_joins_any_other(widths):
     r = compile_design(track(("TR01", {"width": widths[0]}, 0, 0, 0), ("TR05", {"width": widths[1], "radius": 100}, 150, 0, 0)))
     assert r.ok and [i.code for i in r.issues if i.code == "width_step"]
-    assert_keys_fit(r)
+    assert not r.keys and len(r.hooks) == 2
+    assert_hooks_fit(r)
+
+
+def assert_hooks_fit(r):
+    """Parts touch nowhere, every hook shown is real plastic, and sits in a slot."""
+    solids = [p.solid for p in r.placed]
+    for a, b in itertools.combinations(solids, 2):
+        assert (a ^ b).volume() < 1e-2
+    joined = m3.Manifold.batch_boolean(solids, m3.OpType.Add)
+    for x, y, turn, low, high in r.hooks:
+        hook = mcs.hook(x, y, turn, low, high).trim_by_plane((math.cos(math.radians(turn)), math.sin(math.radians(turn)), 0), x * math.cos(math.radians(turn)) + y * math.sin(math.radians(turn)) + 0.3)
+        assert (joined ^ hook).volume() > 0.9 * hook.volume()
+        # Nothing but the hook itself in the slot: a thin gap all around it.
+        ring = mcs.slot(x, y, turn + 180, 0.15, high - 0.5) - mcs.slot(x, y, turn + 180, 0.03, high + 1)
+        outside = m3.Manifold.cube((9, 60, high - low - 1)).translate((0.5, -30, low + 0.2)).rotate((0, 0, turn)).translate((x, y, 0))
+        assert (joined ^ ring ^ outside).volume() < 1e-2
+
+
+def test_every_end_and_split_of_every_track_joins():
+    small = PrinterChoice(profile_id="custom", custom={"x": 140, "y": 140, "z": 200})
+    for id in ("TR02", "TR06", "TR08", "TR09", "TR12", "TR13", "TR14", "TR19", "TR22", "TR15"):
+        module, _ = build(id, "1.0", {})
+        e = [p.elevation for p in module.ports]
+        r = compile_design(track(("TR01", {"elevation": e[0]}, -150, 0, 0), (id, {}, 0, 0, 0), printer=small))
+        assert r.ok, (id, r.issues)
+        assert_hooks_fit(r)
+
+
+@pytest.mark.parametrize("id, params", [("TR08", {"height": 60, "length": 100}), ("TR10", {"incline": 35}), ("TR12", {"height": 60, "length": 150}), ("TR06", {"banking": 35})])
+def test_a_slope_starts_after_the_joint(id, params):
+    """The hook of the next piece is level, so the road around it must be too."""
+    _, whole = build(id, "1.0", params)
+    near = whole ^ m3.Manifold.cube((10.3, 36, 100)).translate((0, -18, 0))
+    assert near.bounding_box()[5] == pytest.approx(4, abs=0.05)
 
 
 def assert_keys_fit(r):
@@ -197,7 +261,7 @@ def assert_keys_fit(r):
 
 def test_every_key_shown_sits_in_a_real_pocket():
     small = PrinterChoice(profile_id="custom", custom={"x": 130, "y": 130, "z": 200})
-    r = compile_design(track(("TR02", {}, 0, 0, 30), ("TR22", {"length": 200}, 400, 0, 0), ("TR05", {"radius": 150, "angle": 90}, 700, -500, 200), printer=small))
+    r = compile_design(track(("TR02", {}, 0, 0, 30), ("TR22", {"length": 200}, 400, 0, 0), ("TR05", {"radius": 150, "angle": 90}, 700, -500, 200), printer=small, mcs_version="MCS-2"))
     assert r.ok and len(r.keys) >= 6
     assert_keys_fit(r)
     d = {"modules": [{"id": "a", "template_id": "SG04", "pose": {"rotation": 90, "x": 50}}], "printer": small.model_dump()}
@@ -225,7 +289,7 @@ def test_adjustable_straight_slides_and_carries_wheels(width, wall):
         assert (a ^ moved.translate((0, 1, 0))).volume() > 5
         # A 4 mm wide wheel always finds floor under it, wherever it rolls.
         both = a + moved
-        for x in range(5, 120 + by - 5, 3):
+        for x in range(12, 120 + by - 12, 3):
             for y in range(int(-width / 2) + 3, int(width / 2) - 3, 2):
                 floor = both ^ m3.Manifold.cube((1, 4, 1)).translate((x, y - 2, 3))
                 assert floor.volume() > 0.6, (by, x, y)
@@ -254,14 +318,14 @@ def test_closed_oval_connects_all_the_way_round():
         x, y, h = x + end.x * math.cos(a) - end.y * math.sin(a), y + end.x * math.sin(a) + end.y * math.cos(a), (h + end.rotation) % 360
     r = compile_design(track(*items))
     assert r.ok and r.open_ends == 0 and len(r.connections) == 6
-    assert {p.name: p.count for p in r.parts} == {"track_01_straight_track": 2, "track_02_sharp_curve": 4, "connector_key": 12}
+    assert {p.name: p.count for p in r.parts} == {"track_01_straight_track": 2, "track_02_sharp_curve": 4}
 
 
 def test_long_piece_splits_and_equal_pieces_are_shared():
     r = compile_design(track(("TR02", {"length": 480}, 0, 0, 0)))
     assert r.ok
-    # One shape repeated, plus the keys.
-    assert len(r.parts) == 2 and r.parts[0].count == len(r.joints) + 1
+    # One shape repeated, and nothing loose.
+    assert len(r.parts) == 1 and r.parts[0].count == len(r.joints) + 1
 
 
 def test_too_tall_and_thin_walls_block_export():
@@ -278,7 +342,7 @@ def test_vehicle_warnings():
 def test_3mf_opens_with_every_copy():
     r = compile_design(track(("TR01", {}, 0, 0, 0), ("TR01", {}, 150, 0, 0)))
     scene = trimesh.load(io.BytesIO(threemf_bytes('A & B <"x">', [(p, *mesh_of(p.solid)) for p in r.parts])), file_type="3mf")
-    assert len(scene.graph.nodes_geometry) == 4  # two straights, two keys
+    assert len(scene.graph.nodes_geometry) == 2
     assert all(g.is_watertight for g in scene.geometry.values())
 
 

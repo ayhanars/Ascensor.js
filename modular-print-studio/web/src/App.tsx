@@ -101,11 +101,15 @@ function Notice() {
 /** Says what the joint view shows. */
 function JointNote() {
   const builder = useStudio((s) => s.builder)
-  const n = useStudio((s) => s.summary?.keys.length ?? 0)
+  const keys = useStudio((s) => s.summary?.keys.length ?? 0)
+  const joints = useStudio((s) => (s.summary?.hooks.length ?? 0) / 2)
   const ready = useStudio((s) => s.summary !== null && !s.checking)
   if (!ready) return null
   const where = builder === 'garage' ? 'behind' : 'below'
-  const text = n ? `${n} orange keys hold this together. You press them in from ${where}.` : builder === 'tower' ? 'Levels sit on pegs at the top of each post, so no keys are needed.' : 'No keys yet. Join two pieces to see where they go.'
+  const text = [
+    joints && `${joints} ${joints === 1 ? 'joint is' : 'joints are'} built into the pieces, in orange. Lower each piece onto the last one until it drops in. No keys, no glue.`,
+    keys && `${keys} orange keys hold ${joints ? 'the rest' : 'this'} together. You press them in from ${where}, without glue.`,
+  ].filter(Boolean).join(' ') || (builder === 'tower' ? 'Levels sit on pegs at the top of each post, without keys or glue.' : builder === 'garage' ? 'No keys yet. Join two garages to see where they go.' : 'No joints yet. Join two pieces to see how they hook together.')
   return <p className="joint-note" role="note">{text}</p>
 }
 

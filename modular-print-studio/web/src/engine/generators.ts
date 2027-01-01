@@ -7,8 +7,9 @@ import type { Structure } from './garage'
 import { MCS } from './mcs'
 import { Path, sweep, type Section } from './sweep'
 
-const BASE = MCS.baseThickness
+export const BASE = MCS.baseThickness
 const OVERCUT = 1
+export const FLAT_END = 11 // level road at both ends of a slope, for the hook of the next piece
 export const MIN_PIECE = 2 * (MCS.keyHalfLength + 3)
 const RAD = Math.PI / 180
 
@@ -30,6 +31,18 @@ export interface Info {
   dip_radius?: number
   tunnel_side?: number
   tunnel_height?: number
+  canopy_height?: number
+  storey_clear?: number
+  bay_length?: number
+  capacity?: number
+  hooks?: [x: number, y: number, rotation: number, low: number, high: number][]
+}
+/** One part of a module that always prints as several. */
+export interface Item {
+  note: string
+  role: string // '' for the main parts
+  solid: Solid // as assembled
+  flat?: Solid // as printed, if that differs
 }
 export interface Module {
   params: P
@@ -40,7 +53,9 @@ export interface Module {
   path?: Path
   info: Info
   grid?: Structure
-  halves?: () => Solid[] // parts that slide, so always print apart
+  parts?: (clearance: number) => Item[] // for a module that always prints as several
+  preview?: () => [string, Solid][] // coloured bodies, to show on screen; the first has the joints
+  joined?: boolean // parts() already has the joints, and only the built-in ones
 }
 
 /** Same form as Python's "%g" for the sizes used in messages. */
@@ -64,20 +79,20 @@ const channelSection = (p: P): Section => {
     return [[-half, right], [half, f.z], [half, f.z + up], [-half, right + up]] // prettier-ignore
   }
 }
-function trackBody(path: Path, p: P, outer = outerSection(p), channel = channelSection(p)) {
+export function trackBody(path: Path, p: P, outer = outerSection(p), channel = channelSection(p)) {
   const half = p.width / 2 + p.wall_thickness
   return (s0: number, s1: number) => sweep(path, outer, s0, s1, half).subtract(sweep(path, channel, s0 - OVERCUT, s1 + OVERCUT, half))
 }
 
 const deck = (p: P) => BASE + (p.elevation ?? 0)
-const level = (z: number) => () => z
+export const level = (z: number) => () => z
 
 function portAt(path: Path, s: number, id: string, direction: string): EnginePort {
   const f = path.frame(s)
   return { id, direction, x: f.x, y: f.y, rotation: mod360((s > 0 ? f.heading : f.heading + Math.PI) / RAD), elevation: f.z - BASE, type: 'track' }
 }
 
-function twoEnded(path: Path, p: P, extra: Partial<Module> & { ends?: string } = {}): Module {
+export function twoEnded(path: Path, p: P, extra: Partial<Module> & { ends?: string } = {}): Module {
   const { ends = 'ab', ...rest } = extra
   const ports: EnginePort[] = []
   if (ends.includes('a')) ports.push(portAt(path, 0, 'a', 'in'))
@@ -94,7 +109,7 @@ function checkCurve(p: P, angle: number) {
   if (p.radius < smallest) throw new ApiError(`A ${g(p.width)} mm wide track needs a curve radius of at least ${smallest} mm.`, 'radius')
   if (!pocketsFitCurve(p.radius, angle * RAD, p.width)) throw new ApiError('This curve is too short to hold its connectors. Increase the angle or radius.', 'angle')
 }
-const smoothstep = (t: number) => {
+export const smoothstep = (t: number) => {
   const c = Math.min(Math.max(t, 0), 1)
   return c * c * (3 - 2 * c)
 }
@@ -138,7 +153,8 @@ function adjustable(p: P): Module {
     const plain = trackBody(path, p)(0, length)
     return [part(plain, 0, root, 0, root + FINGER), part(plain, length - root, length, 1, length - root - FINGER)]
   }
-  return twoEnded(path, p, { body: () => union(halves()), split: 'nowhere', halves })
+  const parts = () => halves().map((solid, i) => ({ note: ` (part ${i + 1} of 2)`, role: '', solid }))
+  return twoEnded(path, p, { body: () => union(halves()), split: 'nowhere', parts })
 }
 
 function curve(p: P): Module {
@@ -147,7 +163,7 @@ function curve(p: P): Module {
   const length = r * p.angle * RAD
   const lean = (p.banking ?? 0) * RAD
   if (!lean) return twoEnded(new Path([[length, 1 / r]], level(deck(p))), p, { info: { radius: r } })
-  const bank = (s: number) => Math.atan(Math.tan(lean) * smoothstep(Math.min(s, length - s) / (length * 0.35)))
+  const bank = (s: number) => Math.atan(Math.tan(lean) * smoothstep((Math.min(s, length - s) - FLAT_END) / Math.max(1, (length - 2 * FLAT_END) * 0.35)))
   return twoEnded(new Path([[length, 1 / r]], level(deck(p)), bank, false), p, { info: { radius: r } })
 }
 function sCurve(p: P): Module {
@@ -168,32 +184,37 @@ function chicane(p: P): Module {
 }
 function ramp(p: P): Module {
   const z0 = deck(p)
-  const path = new Path([[p.length, 0]], (s) => z0 + p.height * smoothstep(s / p.length), undefined, false)
-  return twoEnded(path, p, { info: { crest_radius: p.length ** 2 / (6 * p.height) } })
+  const run = p.length - 2 * FLAT_END
+  const path = new Path([[p.length, 0]], (s) => z0 + p.height * smoothstep((s - FLAT_END) / run), undefined, false)
+  return twoEnded(path, p, { info: { crest_radius: run ** 2 / (6 * p.height) } })
 }
 function jump(p: P): Module {
   const z0 = deck(p)
   const h = p.height
   const slope = Math.tan(p.incline * RAD)
   const ease = Math.min(80, (2 * h) / slope)
-  const length = ease + (h - (ease * slope) / 2) / slope
-  const z = (s: number) => z0 + (s < ease ? (slope * s * s) / (2 * ease) : slope * (s - ease / 2))
+  const length = FLAT_END + ease + (h - (ease * slope) / 2) / slope
+  const z = (at: number) => {
+    const s = Math.max(0, at - FLAT_END)
+    return z0 + (s < ease ? (slope * s * s) / (2 * ease) : slope * (s - ease / 2))
+  }
   return twoEnded(new Path([[length, 0]], z, undefined, false), p, { ends: 'a', info: { dip_radius: ease / slope } })
 }
 function landing(p: P): Module {
   const z0 = deck(p)
   const slope = Math.tan(p.incline * RAD)
-  const ease = p.length / 2
+  const ease = (p.length - FLAT_END) / 2
   const z = (s: number) => {
-    const left = p.length - s
+    const left = Math.max(0, p.length - FLAT_END - s)
     return z0 + (left < ease ? (slope * left * left) / (2 * ease) : slope * (left - ease / 2))
   }
   return twoEnded(new Path([[p.length, 0]], z, undefined, false), p, { ends: 'b', info: { dip_radius: ease / slope } })
 }
 function bump(p: P, h: number): Module {
   const z0 = deck(p)
-  const path = new Path([[p.length, 0]], (s) => z0 + (h * (1 - Math.cos((2 * Math.PI * s) / p.length))) / 2, undefined, false)
-  return twoEnded(path, p, { info: { crest_radius: p.length ** 2 / (2 * Math.PI ** 2 * Math.abs(h)) } })
+  const run = p.length - 2 * FLAT_END
+  const path = new Path([[p.length, 0]], (s) => z0 + (h * (1 - Math.cos(2 * Math.PI * Math.min(Math.max((s - FLAT_END) / run, 0), 1)))) / 2, undefined, false)
+  return twoEnded(path, p, { info: { crest_radius: run ** 2 / (2 * Math.PI ** 2 * Math.abs(h)) } })
 }
 function dip(p: P): Module {
   if (p.depth > p.elevation) throw new ApiError(`A ${g(p.depth)} mm dip has to start at least ${g(p.depth)} mm above the ground.`, 'elevation')

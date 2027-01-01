@@ -4,9 +4,9 @@
 import { strToU8, zipSync } from 'fflate'
 import { ApiError } from '../errors'
 import type { Design } from '../types'
-import { categoryOf, compile, type Compiled, type Part } from './design'
+import { categoryOf, compile, generatorOf, type Compiled, type Part } from './design'
 import { cube, cylinder, scoped, union, type Solid } from './kernel'
-import { FIT_PRESETS, key, MCS, pocket } from './mcs'
+import { builtIn, FIT_PRESETS, hook, MCS, slot } from './mcs'
 
 interface Mesh {
   verts: Float32Array
@@ -109,6 +109,12 @@ function threemf(title: string, parts: { part: Part; mesh: Mesh }[]): Uint8Array
 const COLORS = ['#ffd9a8', '#b9e3ff', '#c9f0c4', '#f6c6d8', '#dccbff', '#fff0a3', '#bdeee6', '#e3dccf']
 
 const howTo = (title: string, steps: string[]) => `<h3>${title}</h3><ol>${steps.map((s) => `<li>${s}`).join('')}</ol>`
+const HOOK_STEPS = [
+  'Put the first piece on a flat surface.',
+  'Hold the next piece just above it, so that each hook is over the slot opposite.',
+  'Press it straight down until both roads are level. Nothing else is needed, and no glue.',
+  'To take a piece out, lift it straight up.',
+]
 const TRACK_STEPS = [
   'Turn two neighbouring pieces upside down and push their ends together.',
   'Press one key into each of the two I-shaped pockets that cross the joint.',
@@ -127,7 +133,33 @@ const TOWER_STEPS = [
   'Continue level by level. The roof goes on last.',
 ]
 
-function guide(name: string, r: Compiled, kinds: Set<string | undefined>, slides: boolean): string {
+const BUILDING_STEPS = [
+  'Join the base to the road like any other piece.',
+  'Halls: set the walls into the groove on the islands, then drop the roof into the top of the walls.',
+  'Canopies: lower the canopy onto the pegs of the posts.',
+  'Nothing needs glue, so you can lift the roof off to reach the cars.',
+]
+const ROAD_TOWER_STEPS = [
+  'Put the entrance deck down. Its closed end is on the left when you look in through the gate.',
+  'Work in the direction cars drive: two turns, a deck, two turns, a deck. Each has a hook for the next.',
+  'The first time around, put the legs under the parts that start off the ground: shortest legs first.',
+  'From then on every part stands on the pegs of the same part below it.',
+  'The top deck, with the second gate, goes on last. Connect a raised road to it.',
+]
+
+const HOOK_DRAWING = (() => {
+  const left = [[0, 0], [60, 0], [60, 15.5], [55, 15.5], [55, 12], [50, 12], [50, 27], [55, 27], [55, 23.5], [60, 23.5], [60, 36], [65, 36], [65, 32.5], [70, 32.5], [70, 47.5], [65, 47.5], [65, 44], [60, 44], [60, 60], [0, 60]] // prettier-ignore
+  const draw = (points: number[][], fill: string) => `<path fill="${fill}" d="M${points.map((p) => p.join(' ')).join('L')}Z"/>`
+  const up = left.map(([x, y]) => [x, 60 - y])
+  return `<svg viewBox="-1 -1 148 62" style="max-width:420px">${draw(up, '#ffd9a8')}${draw(up.map(([x, y]) => [146 - x, 60 - y]), '#b9e3ff')}</svg>`
+})()
+
+function guide(name: string, r: Compiled, design: Design): string {
+  const made = new Set(design.modules.map(generatorOf))
+  const slides = design.modules.some((m) => m.template_id === 'TR23')
+  const garage = design.modules.some((m) => categoryOf(m) === 'garage')
+  const hooked = builtIn(design.mcs_version)
+  const keyed = garage || (r.joints.length > 0 && !hooked)
   const rows = r.parts
     .map((p, i) => {
       const isKey = p.name === 'connector_key'
@@ -145,9 +177,9 @@ function guide(name: string, r: Compiled, kinds: Set<string | undefined>, slides
   const label = (x: number, y: number, part: number) => `<text x="${n(x)}" y="${n(-y)}">${number(part)}</text>`
   const dot = (x: number, y: number, unit: number) => `<circle cx="${n(x)}" cy="${n(-y)}" r="${n(unit)}"/>`
 
-  // Low pieces first, so a bridge is drawn over what passes under it.
+  // Parts on top would hide what is under them. Low pieces first, so a bridge is drawn over what passes under it.
   const shapes = r.placed
-    .filter((p) => !p.front && !r.parts[p.part]?.name.endsWith('_cover'))
+    .filter((p) => !p.front && !/_(cover|building|roof|canopy|leg)$/.test(r.parts[p.part]?.name ?? ''))
     .map((p) => ({ part: p.part, polys: p.solid.project().toPolygons(), top: p.solid.boundingBox().max[2] }))
     .sort((a, b) => a.top - b.top)
   const pts = shapes.flatMap((s) => s.polys.flat())
@@ -181,10 +213,13 @@ function guide(name: string, r: Compiled, kinds: Set<string | undefined>, slides
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(name)} - assembly guide</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;color:#1c2430;background:#fff;max-width:800px;margin:32px auto;padding:0 16px}td,th{text-align:left;padding:6px 16px 6px 0}td b{display:inline-block;min-width:26px;text-align:center;border:1px solid #c9d0d9;border-radius:5px}svg{width:100%;max-height:90vh}path{stroke:#1c2430;vector-effect:non-scaling-stroke}circle{fill:#ff6b2c}text{text-anchor:middle;dominant-baseline:middle;font-weight:700}section{break-inside:avoid}</style>
 <h1>${esc(name)}</h1><section><h2>Parts to print</h2><p>Print every part flat, exactly as it loads.</p><table><tr><th>No.<th>Part<th>Copies<th>Size (mm)</tr>${rows}</table></section>
-${kinds.has('tower') ? `<section><h2>How towers stack</h2><p>Levels lift off again, so you can add more later.</p>${howTo('Towers', TOWER_STEPS)}</section>` : ''}
-${r.joints.length || kinds.has('garage') ? `<section><h2>How the pieces join</h2><p>The same connector key is used everywhere.</p>${r.joints.length ? howTo('Track', slides ? [ADJUSTABLE_STEP, ...TRACK_STEPS] : TRACK_STEPS) : ''}${kinds.has('garage') ? howTo('Garages', GRID_STEPS) : ''}<svg viewBox="-1 -1 122 68" style="max-width:420px"><rect width="60" height="66" fill="#ffd9a8" stroke="#1c2430" stroke-width=".4"/><rect x="60" width="60" height="66" fill="#b9e3ff" stroke="#1c2430" stroke-width=".4"/>${I(18, '#fff')}${I(48, '#ff6b2c')}<text x="92" y="18" style="font-size:4px;font-weight:400">Empty pocket</text><text x="92" y="48" style="font-size:4px;font-weight:400">Key pressed in</text></svg><p>Seen from below, or from behind for a garage.</p></section>` : ''}
+${r.joints.length && hooked ? `<section><h2>How track pieces join</h2><p>Every end has one hook and one slot, so any end fits any other.</p>${howTo('Track', slides ? [ADJUSTABLE_STEP, ...HOOK_STEPS] : HOOK_STEPS)}${HOOK_DRAWING}<p>Seen from above, just before the right piece goes down.</p></section>` : ''}
+${made.has('road_tower') ? `<section><h2>How the road tower goes together</h2><p>Everything lifts off again.</p>${howTo('Road tower', ROAD_TOWER_STEPS)}</section>` : ''}
+${made.has('parking_tower') ? `<section><h2>How towers stack</h2><p>Levels lift off again, so you can add more later.</p>${howTo('Towers', TOWER_STEPS)}</section>` : ''}
+${made.has('roadhouse') ? `<section><h2>How buildings go together</h2><p>Cars drive in at one end and out at the other.</p>${howTo('Buildings', BUILDING_STEPS)}</section>` : ''}
+${keyed ? `<section><h2>How the keys go in</h2><p>The same connector key is used everywhere.</p>${r.joints.length && !hooked ? howTo('Track', slides ? [ADJUSTABLE_STEP, ...TRACK_STEPS] : TRACK_STEPS) : ''}${garage ? howTo('Garages', GRID_STEPS) : ''}<svg viewBox="-1 -1 122 68" style="max-width:420px"><rect width="60" height="66" fill="#ffd9a8" stroke="#1c2430" stroke-width=".4"/><rect x="60" width="60" height="66" fill="#b9e3ff" stroke="#1c2430" stroke-width=".4"/>${I(18, '#fff')}${I(48, '#ff6b2c')}<text x="92" y="18" style="font-size:4px;font-weight:400">Empty pocket</text><text x="92" y="48" style="font-size:4px;font-weight:400">Key pressed in</text></svg><p>Seen from below, or from behind for a garage.</p></section>` : ''}
 ${walls.map((w) => `<section><h2>View from the front</h2><p>Numbers match the parts list. An orange dot marks a key at the back.</p>${w}</section>`).join('')}
-${plan ? `<section><h2>Layout from above</h2><p>Numbers match the parts list. An orange dot marks a joint: two keys underneath.</p>${plan}</section>` : ''}</html>`
+${plan ? `<section><h2>Layout from above</h2><p>Numbers match the parts list. An orange dot marks a joint.</p>${plan}</section>` : ''}</html>`
 }
 
 export const folderName = (name: string) => name.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 60) || 'track-project'
@@ -203,7 +238,7 @@ export function packageDesign(name: string, design: Design): Uint8Array<ArrayBuf
       files[`${root}/STL/${part.name}${part.count > 1 ? `_x${part.count}` : ''}.stl`] = data
     }
     files[`${root}/3MF/project.3mf`] = threemf(name, meshes)
-    files[`${root}/Documentation/assembly-guide.html`] = strToU8(guide(name, r, new Set(design.modules.map((m) => categoryOf(m))), design.modules.some((m) => m.template_id === 'TR23')))
+    files[`${root}/Documentation/assembly-guide.html`] = strToU8(guide(name, r, design))
     files[`${root}/project-config.json`] = strToU8(JSON.stringify({ name, design }, null, 2))
     return zipSync(files)
   })
@@ -215,14 +250,14 @@ export function fitTest(): Uint8Array<ArrayBuffer> {
     const pitch = 20
     const cutters = gaps.flatMap((c, i) => {
       const centre = pitch * (i + 0.5)
-      const dots = Array.from({ length: i + 1 }, (_, d) => cylinder(2, 0.8, 16).translate([centre + (d - i / 2) * 2.8, 3, MCS.baseThickness - 0.6]))
-      return [pocket(centre, 16, 90, c), ...dots]
+      const dots = Array.from({ length: i + 1 }, (_, d) => cylinder(2, 0.8, 16).translate([centre + (d - i / 2) * 2.8, 4, MCS.baseThickness - 0.6]))
+      return [slot(centre - 10, 20, 90, c, MCS.baseThickness + 1), ...dots]
     })
     const parts = [
-      makeCoupon('fit_test_bar', 'Fit test bar', cube(pitch * gaps.length, 16, MCS.baseThickness).subtract(union(cutters))),
-      makeCoupon('connector_key', 'Connector key', key().translate([MCS.keyHalfLength, MCS.headHalfWidth, 0])),
+      makeCoupon('fit_test_bar', 'Fit test bar', cube(pitch * gaps.length, 20, MCS.baseThickness).subtract(union(cutters))),
+      makeCoupon('fit_test_hook', 'Fit test hook', cube(12, 18, 12).add(hook(12, -1, 0, 0, MCS.baseThickness))),
     ]
-    let text = 'MODULAR PRINT STUDIO - FIT TEST\n\nPrint both files flat, exactly as they load. Turn the bar over and push the key\ninto each pocket. Pick the pocket that goes in by hand and stays put.\n\nDots  Gap per side  Setting\n'
+    let text = 'MODULAR PRINT STUDIO - FIT TEST\n\nPrint both files flat, exactly as they load. Lower the hook into each slot of the\nbar from above. Pick the slot where it goes in by hand and does not rattle.\n\nDots  Gap per side  Setting\n'
     gaps.forEach((c, i) => {
       const preset = Object.keys(FIT_PRESETS).find((k) => FIT_PRESETS[k] === c) ?? 'custom'
       text += `${i + 1}     ${c.toFixed(2)} mm       ${preset[0].toUpperCase()}${preset.slice(1)}\n`

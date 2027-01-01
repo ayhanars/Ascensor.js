@@ -49,17 +49,18 @@ designer.
 | Area | State |
 | --- | --- |
 | Proof of concept (section 25) | Software done. **Physical printing and assembly not done.** |
-| Track Builder | 20 modules: TR01-TR15, TR17-TR20 and Crossroad (TR21). |
+| Track Builder | 20 modules: TR01-TR15, TR17-TR20 and Crossroad (TR21), two joint helpers (TR22, TR23) and six drive-through buildings (TR30-TR35). |
 | TR16 Loop | Not built. It can't print flat without supports, so it needs its own multi-part design. |
 | Splitting for the print bed | Done for everything except Splitter, Merge and Crossroad, which must fit whole. |
 | Export | STL, 3MF, PDF guide and JSON in one ZIP, each STL re-read and checked before download. |
 | Projects | Save, open, rename, duplicate, delete. No version history. |
 | Accounts, plans and payments, analytics | Not started. Projects belong to a random key in the browser. |
 | Smart Garage | First version: 6 templates, sized from the number of cars and their size, open / window / closed lift-off fronts, table or wall, Expand Garage, printed parts left out of later downloads. |
-| Towers | First version: Parking Tower and Slim Tower. Open levels that stack on pegs, no keys. No ramps or lift between levels. |
+| Towers | First version: Parking Tower and Slim Tower: open levels that stack on pegs. Road Tower (PT03): cars drive in from the track, climb past parking bays and leave at the top. No lift. |
 | Builders | Track, Garage and Tower are separate builders: each project belongs to one and shows only its pieces. Older mixed projects still open. |
-| Joints | Show joints makes the pieces see-through and draws every connector key in place. Width Change joins tracks of different widths. Adjustable Straight slides 15 mm either way, and sets its own length when added to a gap that is straight ahead. |
-| Joints, still missing | Garages with different compartment sizes, and tracks to garages or towers. |
+| Joints | Show joints makes the pieces see-through and draws every hook and key in place. Track joints are part of the pieces: no keys, no glue. Width Change joins tracks of different widths. Adjustable Straight slides 15 mm either way, and sets its own length when added to a gap that is straight ahead. |
+| Drive-through buildings | Gas Station, Car Wash, Drive-Through Diner, Repair Shop, Fire Station and Toll Gate are starting points of one generator (`roadhouse.py`): hall or canopy, one or two lanes, side roads, equipment, roof, windows, floors, sizes and a name. Every lane and side road is a normal track end. Base, walls and roof or canopy print apart and drop together. |
+| Joints, still missing | Garages with different compartment sizes, tracks to garages or stacked towers, and an adapter to other brands' track. |
 | Scale car | A blueprint of the user's car, at the size under "Your cars". Drawn only, never exported. |
 | Smart Garage, still missing | Sliding and hinged doors, drawers, printed text labels. |
 | Parking, Display, Storage, Accessories, City, Custom builder | Not started (V2 / V3 in the PRD extension). Wall Display covers a small part of Display. |
@@ -68,25 +69,27 @@ designer.
 ### Before trusting a big print
 
 The connector gaps (0.10 / 0.18 / 0.28 mm) are starting guesses. Print the **fit test**
-(Settings > Connector fit), try the key in each pocket, then adjust `FIT_PRESETS` in
+(Settings > Connector fit), try the hook in each slot, then adjust `FIT_PRESETS` in
 `backend/studio/mcs.py`. Do this before printing anything big: changing the connector later
 would break what people have already printed.
 
-Nothing here has been assessed for child safety. The connector keys are small parts.
+Nothing here has been assessed for child safety. The connector keys of garages and the legs of the road tower are small parts.
 
 ## How it works
 
 ```
 template JSON + settings -> generator -> path + section -> sweep -> solid
-    -> split to fit the bed -> cut connector pockets -> check -> STL / 3MF / PDF
+    -> split to fit the bed -> add hooks and cut slots -> check -> STL / 3MF / PDF
 ```
 
-- `backend/studio/mcs.py`: the connection standard. Every joint is two flat faces and two
-  loose keys, pressed in from below. In MCS-2 the keys sit 10 mm either side of the centre
-  line on every track, so any end fits any other end at the same height, whatever the width.
-  MCS-1 placed them at a quarter of the width. A project with tracks already marked as
-  printed stays on MCS-1, so new pieces still fit them; other projects move to MCS-2 when
-  opened. Each design records its version. Never edit a released version.
+- `backend/studio/mcs.py`: the connection standard. In MCS-3 every end has one hook and one
+  slot, 10 mm either side of the centre line, running straight up and down. Two ends that
+  face each other always match, whatever their width, and a piece drops in from above,
+  even the last one of a loop. Slopes keep 11 mm level at their ends for this. MCS-1 and
+  MCS-2 used two loose keys per joint. A project with tracks already marked as printed
+  keeps its standard, so new pieces still fit; others move to MCS-3 when opened. Garages
+  still use loose keys, pressed in without glue. Each design records its version. Never
+  edit a released version.
 - `backend/studio/templates/`: one JSON file per module, checked against `_schema.json`.
 - `backend/studio/generators.py`: the geometry rules. Most modules are only a path and a
   height profile. Raised modules are solid to the ground, so all print without supports.
@@ -96,6 +99,9 @@ template JSON + settings -> generator -> path + section -> sweep -> solid
   weight and the wall holds the keys in.
 - `backend/studio/tower.py`: levels with a post on every bay line. Pegs drop into sockets
   under the next level, and the posts carry the weight.
+- `backend/studio/road_tower.py`: an oval spiral of level decks and climbing quarter turns.
+  Each part stands on pegs of the same part one turn lower, so taller means more copies.
+- `backend/studio/roadhouse.py`: the drive-through buildings.
 - `web/src/Car.tsx`: the blueprint car and where it stands.
 - `backend/studio/design.py`: splitting, connections, overlaps, car and printer checks.
   Oversized modules are rebuilt as shorter pieces with real connectors, not sliced.

@@ -66,7 +66,7 @@ def test_project_lifecycle_and_export(client):
     got = client.get(f"/api/exports/{job['id']}/download", headers=ME)
     names = zipfile.ZipFile(io.BytesIO(got.content)).namelist()
     assert {n.split("/", 1)[1] for n in names} == {
-        "STL/track_01_straight_track.stl", "STL/track_02_sharp_curve.stl", "STL/connector_key_x2.stl",
+        "STL/track_01_straight_track.stl", "STL/track_02_sharp_curve.stl",
         "3MF/project.3mf", "Documentation/assembly-guide.pdf", "project-config.json",
     }  # fmt: skip
     config = json.loads(zipfile.ZipFile(io.BytesIO(got.content)).read(next(n for n in names if n.endswith(".json"))))

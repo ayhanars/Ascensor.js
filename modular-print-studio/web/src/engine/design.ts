@@ -5,9 +5,11 @@ import { ApiError } from '../errors'
 import type { Design, Issue, Params, Piece, Pose, Printer, Summary, Template } from '../types'
 import { MATES } from '../layout'
 import { storageGrid, type Edge, type Side } from './garage'
-import { g, GENERATORS as TRACK, MIN_PIECE, pocketsFitCurve, type Module, type P } from './generators'
+import { BASE, g, GENERATORS as TRACK, MIN_PIECE, pocketsFitCurve, type Module, type P } from './generators'
 import { box, keep, scoped, union, type Box, type Solid } from './kernel'
-import { clearanceFor, key, keyOffset, pockets } from './mcs'
+import { builtIn, clearanceFor, hook, key, keyOffset, pockets, slot } from './mcs'
+import { roadTower } from './road-tower'
+import { roadhouse } from './roadhouse'
 import { parkingTower } from './tower'
 
 const RAD = Math.PI / 180
@@ -15,12 +17,14 @@ const files = import.meta.glob<Template>('../../../backend/studio/templates/[A-Z
 // There is one version of each template so far.
 export const TEMPLATES = Object.values(files).sort((a, b) => (a.model_id < b.model_id ? -1 : 1))
 // Every product family adds its geometry rules here.
-const GENERATORS: typeof TRACK = { ...TRACK, storage_grid: storageGrid, parking_tower: parkingTower }
+const GENERATORS: typeof TRACK = { ...TRACK, storage_grid: storageGrid, parking_tower: parkingTower, roadhouse, road_tower: roadTower }
 export const PRINTERS: Printer[] = printerFile.printers
 
 const findTemplate = (id: string, version: string) => TEMPLATES.find((t) => t.model_id === id && t.version === version)
 
 export const categoryOf = (p: { template_id: string } | undefined) => TEMPLATES.find((t) => t.model_id === p?.template_id)?.category
+
+export const generatorOf = (p: { template_id: string }) => TEMPLATES.find((t) => t.model_id === p.template_id)?.generator
 
 export function resolve(t: Template, given: Params): Params {
   for (const name of Object.keys(given)) if (!(name in t.parameters)) throw new ApiError(`${t.name} has no setting called '${name}'.`, name)
@@ -29,6 +33,8 @@ export function resolve(t: Template, given: Params): Params {
     const value = given[name] ?? spec.default
     if (spec.type === 'choice') {
       if (!spec.options.includes(String(value))) throw new ApiError(`${spec.label} must be one of: ${spec.options.join(', ')}.`, name)
+    } else if (spec.type === 'text') {
+      if (typeof value !== 'string' || [...value].length > spec.max_length) throw new ApiError(`${spec.label} can have up to ${spec.max_length} letters.`, name)
     } else {
       if (typeof value !== 'number' || !Number.isFinite(value)) throw new ApiError(`${spec.label} must be a number.`, name)
       if (value < spec.min || value > spec.max) throw new ApiError(`${spec.label} must be between ${g(spec.min)} and ${g(spec.max)}${{ deg: '°', mm: ' mm', count: '' }[spec.unit]}.`, name)
@@ -56,7 +62,7 @@ interface Cut {
   local: Solid
   note: string
   role: string
-  joint?: [x: number, y: number, heading: number]
+  joint?: [x: number, y: number, heading: number, top: number]
   rect?: Rect
   edges?: Edge[]
 }
@@ -119,6 +125,38 @@ function* cutPlans(m: Module): Generator<number[]> {
   for (let n = 1; n <= spots.length; n++) yield Array.from({ length: n }, (_, i) => spots[even(((i + 1) * (spots.length + 1)) / (n + 1)) - 1])
 }
 
+/** Gives every end of every part its hook and slot. */
+function hookUp(module: Module, whole: Solid, solids: Solid[], cuts: number[], clearance: number): Solid[] {
+  const hooks: Solid[][] = solids.map(() => [])
+  const slots: Solid[][] = solids.map(() => [])
+  for (const p of module.ports) {
+    // Buildings have all their ends on the first part.
+    const i = p.id === 'a' || module.preview ? 0 : solids.length - 1
+    const top = BASE + p.elevation
+    hooks[i].push(hook(p.x, p.y, p.rotation, 0, top))
+    slots[i].push(slot(p.x, p.y, p.rotation, clearance, top + 12))
+  }
+  cuts.forEach((c, i) => {
+    const f = module.path!.frame(c)
+    const heading = f.heading / RAD
+    const top = f.z + (module.params.width / 2 + 18) * Math.tan(f.bank) + 12
+    for (const [k, turn] of [[i, heading], [i + 1, heading + 180]]) { // prettier-ignore
+      // Cut from the whole piece, so that the road surface runs on over it.
+      hooks[k].push(whole.intersect(hook(f.x, f.y, turn, 0, top)))
+      slots[k].push(slot(f.x, f.y, turn, clearance, top))
+    }
+  })
+  return solids.map((s, i) => (hooks[i].length ? union([s, ...hooks[i]]).subtract(union(slots[i])) : s))
+}
+
+/** Coloured bodies to draw, with their built-in joints. Runs inside `scoped`. */
+export function shown({ module, whole }: Built, standard?: Design['mcs_version']): [string, Solid][] {
+  const bodies = module.preview?.() ?? [['', whole] as [string, Solid]]
+  if (!builtIn(standard) || module.grid || module.joined) return bodies
+  const [[name, first], ...rest] = bodies
+  return [[name, hookUp({ ...module, preview: () => [] }, whole, [first], [], 0.2)[0]], ...rest]
+}
+
 export function split(s: Source, bed: number[], clearance: number, standard?: Design['mcs_version']): Cut[] | null {
   const id = `${sourceKey(s)}|${bed}|${clearance}|${standard}`
   const hit = cuts.get(id)
@@ -141,25 +179,35 @@ export function split(s: Source, bed: number[], clearance: number, standard?: De
         }))
       )
     }
+    const items = module.parts?.(clearance)
     for (const plan of cutPlans(module)) {
       const edges = [0, ...plan, module.length]
-      const solids = plan.length ? edges.slice(1).map((b, i) => module.body(edges[i], b)) : module.halves ? module.halves() : [whole]
-      const turns = solids.map((x) => bedRotation(x, bed))
+      let solids = plan.length ? edges.slice(1).map((b, i) => module.body(edges[i], b)) : (items?.map((i) => i.solid) ?? [whole])
+      let turns = solids.map((x, i) => bedRotation(items?.[i].flat ?? x, bed))
       if (turns.includes(null)) continue
+      if (builtIn(standard) && !module.joined) {
+        solids = hookUp(module, whole, solids, plan, clearance)
+        turns = solids.map((x, i) => bedRotation(items?.[i].flat ?? x, bed))
+        if (turns.includes(null)) continue
+      }
       const { width } = module.params
       const faces = module.ports.map((p) => [p.x, p.y, p.rotation + 180, p.width ?? width])
       for (const c of plan) {
         const f = module.path!.frame(c)
         faces.push([f.x, f.y, f.heading / RAD, module.info.narrowest ?? width])
       }
-      const cutter = union(faces.map(([x, y, h, w]) => pockets(x, y, h, w, clearance, standard)))
+      const cutter = builtIn(standard) ? null : union(faces.map(([x, y, h, w]) => pockets(x, y, h, w, clearance, standard)))
       return solids.map((x, i) => {
-        const solid = keep(x.subtract(cutter))
+        const solid = keep(cutter ? x.subtract(cutter) : x.translate([0, 0, 0]))
+        if (items) {
+          const flat = items[i].flat ? keep(items[i].flat!.translate([0, 0, 0])) : solid
+          return { solid, turn: turns[i]!, flat, local: flat, note: items[i].note, role: items[i].role }
+        }
         const note = solids.length > 1 ? ` (part ${i + 1} of ${solids.length})` : ''
         const cut: Cut = { solid, turn: turns[i]!, flat: solid, local: solid, note, role: '' }
-        if (module.path && !module.halves) {
+        if (module.path) {
           const f = module.path.frame(edges[i])
-          if (i) cut.joint = [f.x, f.y, f.heading / RAD]
+          if (i) cut.joint = [f.x, f.y, f.heading / RAD, Math.min(...[-10, 10].map((d) => module.path!.frame(edges[i] + d).z))]
           cut.local = keep(solid.translate([-f.x, -f.y, 0]).rotate([0, 0, -f.heading / RAD]))
         }
         return cut
@@ -196,8 +244,9 @@ export interface Compiled {
   joints: [number, number][]
   gridJoints: Spot[]
   keys: KeySpot[]
+  hooks: Summary['hooks']
   capacity: number
-  connections: { compatible: boolean; at: [number, number]; type: string; rotation: number; width: number; modules: string[] }[]
+  connections: { compatible: boolean; at: [number, number]; type: string; rotation: number; width: number; elevation: number; lows: number[]; modules: string[] }[]
   openEnds: number
   size: [number, number, number]
   ok: boolean
@@ -223,7 +272,7 @@ function connect(items: { piece: Piece; module: Module }[], names: Map<string, s
   const ports = items.flatMap(({ piece, module }) =>
     module.ports.map((p) => {
       const [x, y] = spot(piece.pose, p.x, p.y)
-      return { id: piece.id, x, y, rotation: p.rotation + piece.pose.rotation, elevation: p.elevation + (piece.pose.z ?? 0), params: module.params, type: p.type, width: p.width ?? module.params.width }
+      return { id: piece.id, x, y, rotation: p.rotation + piece.pose.rotation, elevation: p.elevation + (piece.pose.z ?? 0), params: module.params, type: p.type, width: p.width ?? module.params.width, low: module.joined ? p.elevation : 0 }
     }),
   )
   const used = new Set<number>()
@@ -249,7 +298,7 @@ function connect(items: { piece: Piece; module: Module }[], names: Map<string, s
       if (!track) {
         const compatible = MUST_MATCH[a.type].every((k) => a.params[k] === b.params[k])
         if (!compatible) issues.push({ severity: 'error', code: 'incompatible_connection', message: `${who} don't connect: their sizes are different.`, modules })
-        connections.push({ compatible, at, type: a.type, rotation: a.rotation, width: a.width, modules })
+        connections.push({ compatible, at, type: a.type, rotation: a.rotation, width: a.width, elevation: a.elevation, lows: [a.low, b.low], modules })
         continue
       }
       const problems: string[] = []
@@ -261,7 +310,7 @@ function connect(items: { piece: Piece; module: Module }[], names: Map<string, s
         issues.push({ severity: 'warning', code: 'width_step', message: `${who} have different widths, so cars can catch on the wall edge. Put a Width Change between them.`, modules })
       else if (a.params.wall_height !== b.params.wall_height || a.params.wall_thickness !== b.params.wall_thickness)
         issues.push({ severity: 'warning', code: 'wall_mismatch', message: `${who} have different side walls, so there will be a small step in the wall.`, modules })
-      connections.push({ compatible: !problems.length, at, type: a.type, rotation: a.rotation, width: a.width, modules })
+      connections.push({ compatible: !problems.length, at, type: a.type, rotation: a.rotation, width: a.width, elevation: a.elevation, lows: [a.low, b.low], modules })
     }
   }
   for (const [i, j, gap] of near)
@@ -295,6 +344,9 @@ function vehicleIssues(m: Module, v: Design['vehicle'], name: string, id: string
   if (crest && (0.6 * v.length) ** 2 / (8 * crest) > GROUND_CLEARANCE) warn('vehicle_crest', `Cars may scrape their underside on ${name}. Make it longer or lower.`)
   const bend = info.dip_radius || crest
   if (bend && v.length ** 2 / (8 * bend) > GROUND_CLEARANCE + 6) warn('vehicle_nose', `${name} bends up sharply, so car noses may touch the track.`)
+  if ((info.storey_clear ?? Infinity) < v.height + 3) warn('vehicle_fit', `${name} is too low for a ${g(v.height)} mm high car. Put its storeys further apart.`)
+  if ((info.bay_length ?? Infinity) < v.length + 2) warn('vehicle_fit', `Your cars are longer than the bays of ${name}. Make the bays at least ${g(v.length + 2)} mm long.`)
+  if ((info.canopy_height ?? Infinity) < v.height + 2) warn('vehicle_fit', `Your cars won't fit under the canopy of ${name}. Raise its inside height.`)
   if (info.tunnel_height !== undefined) {
     const edge = Math.min(info.tunnel_height, info.tunnel_side! + p.width / 2 - v.width / 2)
     if (edge < v.height + 3) warn('vehicle_tunnel', `${name} is too low for a ${g(v.height)} mm high car. Raise its inside height.`)
@@ -357,7 +409,13 @@ export function compile(design: Design): Compiled {
   const joints: [number, number][] = []
   const edges: PlacedEdge[] = []
   const keys: KeySpot[] = []
+  const hooks: Summary['hooks'] = []
   const standard = design.mcs_version
+  const join = (x: number, y: number, heading: number, width: number, top: number, lows = [0, 0]) => {
+    joints.push([x, y])
+    if (builtIn(standard)) lows.forEach((low, i) => hooks.push([x, y, (((heading + 180 * i) % 360) + 360) % 360, low, top]))
+    else keys.push(...trackKeys(x, y, heading, width, standard))
+  }
   const placeEdges = (piece: Piece, given: Edge[]) => {
     for (const [side, x, z] of given)
       edges.push({ side, spot: front(piece.pose, x, z), printed: piece.printed, key: keyAt(piece.pose, x, 0, z, 0, side === 'left' || side === 'right' ? 1 : 2) })
@@ -382,6 +440,8 @@ export function compile(design: Design): Compiled {
     issues.push(...vehicleIssues(module, design.vehicle, name, piece.id))
     const t = findTemplate(piece.template_id, piece.template_version)!
     const { grid } = module
+    capacity += module.info.capacity ?? 0
+    if (module.joined && !builtIn(standard)) error('old_joint', `${name} only comes with the built-in joint, but this project has printed tracks with loose keys. Use it in a new project.`)
     if (grid) capacity += grid.capacity
     if (grid?.tipsOver?.((piece.pose.z ?? 0) + grid.extent[1]))
       issues.push({ severity: 'warning', code: 'tips_over', message: `${name} is tall and narrow, so it could tip over. Use more bays or fewer levels.`, modules: [piece.id] })
@@ -396,6 +456,7 @@ export function compile(design: Design): Compiled {
     }
     const { nozzle } = design.printer
     if (module.params.wall_thickness < 2 * nozzle) error('thin_wall', `${name}: walls must be at least ${g(2 * nozzle)} mm thick for your ${g(nozzle)} mm nozzle.`)
+    for (const [hx, hy, turn, low, high] of module.info.hooks ?? []) hooks.push([...spot(piece.pose, hx, hy), (((turn + piece.pose.rotation) % 360) + 360) % 360, low, high])
     const pieces = split(piece, bed, clearance, standard)
     if (!pieces) {
       const b = box(whole)
@@ -404,14 +465,13 @@ export function compile(design: Design): Compiled {
       continue
     }
     const bodies = pieces.filter((p) => !p.role).length
-    if (bodies > 1 && !module.halves && !grid?.byDesign)
+    if (bodies > 1 && !module.parts && !grid?.byDesign)
       issues.push({ severity: 'warning', code: 'split', message: `${name} is larger than your print bed, so it will print in ${bodies} connecting parts.`, modules: [piece.id] })
     for (const cut of pieces) {
       if (cut.joint) {
-        const [jx, jy, heading] = cut.joint
+        const [jx, jy, heading, top] = cut.joint
         const [x, y] = spot(piece.pose, jx, jy)
-        joints.push([x, y])
-        keys.push(...trackKeys(x, y, heading + piece.pose.rotation, module.info.narrowest ?? module.params.width, standard))
+        join(x, y, heading + piece.pose.rotation, module.info.narrowest ?? module.params.width, top)
       }
       placeEdges(piece, cut.edges ?? [])
       const sig = [...box(cut.local), cut.local.volume() / 1000, cut.local.surfaceArea() / 1000]
@@ -431,10 +491,7 @@ export function compile(design: Design): Compiled {
   issues.push(...linked.issues)
   const printed = new Set(design.modules.filter((m) => m.printed).map((m) => m.id))
   for (const c of linked.connections)
-    if (c.compatible && c.type === 'track' && !c.modules.every((id) => printed.has(id))) {
-      joints.push(c.at)
-      keys.push(...trackKeys(...c.at, c.rotation, c.width, standard))
-    }
+    if (c.compatible && c.type === 'track' && !c.modules.every((id) => printed.has(id))) join(...c.at, c.rotation, c.width, BASE + c.elevation, c.lows)
   const between = meetings(edges)
   const gridJoints = between.map((e) => e.spot)
   keys.push(...between.map((e) => e.key))
@@ -461,6 +518,7 @@ export function compile(design: Design): Compiled {
     joints,
     gridJoints,
     keys,
+    hooks,
     capacity,
     connections: linked.connections,
     openEnds: linked.openEnds,
@@ -489,6 +547,7 @@ export function summarise(r: Compiled): Summary {
     part_count: r.parts.reduce((n, p) => n + p.count, 0),
     size: r.size.map(one),
     open_ends: r.openEnds,
+    hooks: r.hooks.map((h) => h.map((v) => Math.round(v * 100) / 100) as Summary['hooks'][number]),
     keys: r.keys.map((k) => k.map((v) => Math.round(v * 100) / 100) as KeySpot),
     capacity: r.capacity,
     estimate: { grams: Math.round(grams), minutes: Math.round(minutes), note: 'Approximate. Your slicer will give exact numbers.' },

@@ -1,7 +1,7 @@
 """Turns a saved design (parameters and poses) into checked, printable parts."""
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Literal
 
@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from . import mcs, templates, tower
 from .errors import ParameterError
-from .generators import MIN_PIECE, Module, pockets_fit_curve
+from .generators import BASE, MIN_PIECE, Module, pockets_fit_curve
 from .printers import PrinterChoice
 
 # ------------------------------------------------------------ saved document
@@ -47,7 +47,7 @@ class Fit(BaseModel):
 
 class Design(BaseModel):
     schema_version: Literal[1] = 1
-    mcs_version: Literal["MCS-1", "MCS-2"] = "MCS-2"
+    mcs_version: Literal["MCS-1", "MCS-2", "MCS-3"] = "MCS-3"
     printer: PrinterChoice = PrinterChoice()
     vehicle: Vehicle = Vehicle()
     fit: Fit = Fit()
@@ -89,6 +89,7 @@ class Piece:
     note: str = ""  # added to the label
     role: str = ""  # "cover" or "roof" for parts that aren't the main ones
     joint: tuple[float, float, float] | None = None  # track joint with the piece before: x, y, heading
+    top: float = 0.0  # road height at that joint
     rect: tuple[float, float, float, float] | None = None  # compartments, from the front
     edges: tuple = ()  # key positions around compartments
 
@@ -128,6 +129,36 @@ def _cut_plans(module: Module):
         yield [spots[round((i + 1) * (len(spots) + 1) / (n + 1)) - 1] for i in range(n)]
 
 
+def _hook_up(module: Module, whole: m3.Manifold, solids: list, cuts: list, clearance: float) -> list[m3.Manifold]:
+    """Gives every end of every part its hook and slot."""
+    last = len(solids) - 1
+    hooks, slots = [[] for _ in solids], [[] for _ in solids]
+    for p in module.ports:
+        # Buildings have all their ends on the first part.
+        i = 0 if p.id == "a" or module.preview else last
+        top = BASE + p.elevation
+        hooks[i].append(mcs.hook(p.x, p.y, p.rotation, 0, top))
+        slots[i].append(mcs.slot(p.x, p.y, p.rotation, clearance, top + 12))
+    for i, c in enumerate(cuts):
+        f = module.path.frame(c)
+        top = f.z + (module.params["width"] / 2 + 18) * math.tan(f.bank) + 12
+        for k, heading in ((i, math.degrees(f.heading)), (i + 1, math.degrees(f.heading) + 180)):
+            # Cut from the whole piece, so that the road surface runs on over it.
+            hooks[k].append(whole ^ mcs.hook(f.x, f.y, heading, 0, top))
+            slots[k].append(mcs.slot(f.x, f.y, heading, clearance, top))
+    add = lambda solids: m3.Manifold.batch_boolean(solids, m3.OpType.Add)
+    return [add([s, *h]) - add(c) if h else s for s, h, c in zip(solids, hooks, slots)]
+
+
+def shown(module: Module, whole: m3.Manifold, standard: str = mcs.CURRENT.version) -> list[tuple[str, m3.Manifold]]:
+    """Coloured bodies to draw, with their built-in joints."""
+    bodies = module.preview() if module.preview else [("", whole)]
+    if mcs.STANDARDS[standard].built_in and not module.grid and not module.joined:
+        name, first = bodies[0]
+        bodies[0] = (name, _hook_up(replace(module, preview=lambda: []), whole, [first], [], 0.2)[0])
+    return bodies
+
+
 @lru_cache(maxsize=1024)
 def split(template_id: str, version: str, params: tuple, bed: tuple, clearance: float, standard: str = mcs.CURRENT.version) -> list[Piece] | None:
     """Cut a module into parts that fit the bed, each with its own connectors.
@@ -142,29 +173,39 @@ def split(template_id: str, version: str, params: tuple, bed: tuple, clearance: 
             for b in blocks
         ]  # fmt: skip
     std, width = mcs.STANDARDS[standard], module.params["width"]
+    items = module.parts(clearance) if module.parts else []
     for cuts in _cut_plans(module):
         edges = [0.0, *cuts, module.length]
-        solids = [module.body(a, b) for a, b in zip(edges, edges[1:])] if cuts else module.halves() if module.halves else [whole]
-        turns = [bed_rotation(s, bed) for s in solids]
+        solids = [module.body(a, b) for a, b in zip(edges, edges[1:])] if cuts else [i.solid for i in items] or [whole]
+        turns = [bed_rotation(i.flat or i.solid, bed) for i in items] or [bed_rotation(s, bed) for s in solids]
         if any(t is None for t in turns):
             continue
+        if std.built_in and not module.joined:
+            solids = _hook_up(module, whole, solids, cuts, clearance)
+            turns = [bed_rotation(i.flat or s, bed) for i, s in zip(items, solids)] or [bed_rotation(s, bed) for s in solids]
+            if any(t is None for t in turns):
+                continue
         faces = [(p.x, p.y, p.rotation + 180, p.width or width) for p in module.ports]
         for c in cuts:
             f = module.path.frame(c)
             faces.append((f.x, f.y, math.degrees(f.heading), module.info.get("narrowest", width)))
         # Pockets are symmetric about the face, so one cutter serves both sides.
-        cutter = m3.Manifold.batch_boolean([mcs.pockets(x, y, h, w, clearance, std) for x, y, h, w in faces], m3.OpType.Add)
+        cutter = m3.Manifold() if std.built_in else m3.Manifold.batch_boolean([mcs.pockets(x, y, h, w, clearance, std) for x, y, h, w in faces], m3.OpType.Add)
         out = []
         for i, (body, turn) in enumerate(zip(solids, turns)):
             solid = body - cutter
+            if items:
+                flat = items[i].flat or solid
+                out.append(Piece(solid, turn, flat, flat, items[i].note, items[i].role))
+                continue
             # Equal pieces of one module, and of different modules, are printed as copies.
             local, joint = solid, None
-            if module.path and not module.halves:
+            if module.path:
                 f = module.path.frame(edges[i])
                 joint = (f.x, f.y, math.degrees(f.heading)) if i else None
                 local = solid.translate((-f.x, -f.y, 0)).rotate((0, 0, -math.degrees(f.heading)))
             note = f" (part {i + 1} of {len(solids)})" if len(solids) > 1 else ""
-            out.append(Piece(solid, turn, solid, local, note, joint=joint))
+            out.append(Piece(solid, turn, solid, local, note, joint=joint, top=min(module.path.frame(edges[i] + d).z for d in (-10, 10)) if joint else 0.0))
         return out
     return None
 
@@ -184,6 +225,7 @@ class WorldPort:
     params: dict
     type: str
     width: float | None
+    low: float  # underside of its hook
 
 
 @dataclass
@@ -224,6 +266,7 @@ class Result:
     joints: list[tuple[float, float]]  # track joints: two keys each
     grid_joints: list[tuple]  # between compartments: one key each, as (wall, x, z)
     keys: list[tuple]  # where every key goes; see `_key_at`
+    hooks: list[tuple]  # every built-in joint, two hooks each: (x, y, rotation, from z, to z)
     connections: list[Connection]
     open_ends: int
     size: tuple[float, float, float]
@@ -260,7 +303,7 @@ def world_ports(inst: ModuleInstance, module: Module) -> list[WorldPort]:
     c, s = math.cos(a), math.sin(a)
     return [
         WorldPort(inst.id, p.id, inst.pose.x + p.x * c - p.y * s, inst.pose.y + p.x * s + p.y * c,
-                  (p.rotation + inst.pose.rotation) % 360, p.elevation + inst.pose.z, module.params, p.type, p.width or module.params.get("width"))
+                  (p.rotation + inst.pose.rotation) % 360, p.elevation + inst.pose.z, module.params, p.type, p.width or module.params.get("width"), p.elevation if module.joined else 0.0)
         for p in module.ports
     ]  # fmt: skip
 
@@ -341,6 +384,12 @@ def vehicle_issues(module: Module, v: Vehicle, name: str, id: str) -> list[Issue
     bend = info.get("dip_radius") or crest
     if bend and v.length**2 / (8 * bend) > GROUND_CLEARANCE + 6:
         warn("vehicle_nose", f"{name} bends up sharply, so car noses may touch the track.")
+    if info.get("storey_clear", math.inf) < v.height + 3:
+        warn("vehicle_fit", f"{name} is too low for a {v.height:g} mm high car. Put its storeys further apart.")
+    if info.get("bay_length", math.inf) < v.length + 2:
+        warn("vehicle_fit", f"Your cars are longer than the bays of {name}. Make the bays at least {v.length + 2:g} mm long.")
+    if info.get("canopy_height", math.inf) < v.height + 2:
+        warn("vehicle_fit", f"Your cars won't fit under the canopy of {name}. Raise its inside height.")
     if "tunnel_height" in info:
         half = p["width"] / 2
         at_edge = min(info["tunnel_height"], info["tunnel_side"] + half - v.width / 2)
@@ -412,7 +461,15 @@ def compile_design(design: Design) -> Result:
     solids: list[tuple[str, m3.Manifold]] = []
     edges: list[tuple[str, tuple, bool, tuple]] = []
     keys: list[tuple] = []
+    hooks: list[tuple] = []
     capacity = 0
+
+    def join(x: float, y: float, heading: float, width: float, top: float, lows=(0.0, 0.0)) -> None:
+        joints.append((x, y))
+        if std.built_in:
+            hooks.extend((x, y, h % 360, low, top) for h, low in zip((heading, heading + 180), lows))
+        else:
+            keys.extend(_track_keys(x, y, heading, width, std))
 
     def edges_of(inst: ModuleInstance, given) -> list[tuple]:
         lies = {"left": 1, "right": 1, "top": 2, "bottom": 2}
@@ -437,6 +494,9 @@ def compile_design(design: Design) -> Result:
         solids.append((inst.id, place(whole, inst.pose)))
         issues += vehicle_issues(module, design.vehicle, name, inst.id)
         t = templates.get(inst.template_id, inst.template_version)
+        capacity += module.info.get("capacity", 0)
+        if module.joined and not std.built_in:
+            issues.append(Issue("error", "old_joint", f"{name} only comes with the built-in joint, but this project has printed tracks with loose keys. Use it in a new project.", [inst.id]))
         if module.grid:
             capacity += module.grid.capacity
             if isinstance(module.grid, tower.Tower) and tower.tips_over(inst.pose.z + module.grid.extent[1], module.grid):
@@ -451,6 +511,9 @@ def compile_design(design: Design) -> Result:
         if module.params.get("wall_thickness", math.inf) < 2 * design.printer.nozzle:
             issues.append(Issue("error", "thin_wall", f"{name}: walls must be at least {2 * design.printer.nozzle:g} mm thick for your {design.printer.nozzle:g} mm nozzle.", [inst.id]))
 
+        for x, y, turn, low, high in module.info.get("hooks", []):
+            x, y, _, heading, _ = _key_at(inst.pose, x, y, 0, turn)
+            hooks.append((x, y, heading, low, high))
         pieces = split(inst.template_id, inst.template_version, tuple(sorted(inst.params.items())), bed, clearance, std.version)
         if pieces is None:
             box = whole.bounding_box()
@@ -462,14 +525,13 @@ def compile_design(design: Design) -> Result:
             issues.append(Issue("error", "too_big", text, [inst.id]))
             continue
         bodies = sum(not p.role for p in pieces)
-        if bodies > 1 and not module.halves and not (module.grid and module.grid.by_design):
+        if bodies > 1 and not module.parts and not (module.grid and module.grid.by_design):
             issues.append(Issue("warning", "split", f"{name} is larger than your print bed, so it will print in {bodies} connecting parts.", [inst.id]))
 
         for piece in pieces:
             if piece.joint:
                 x, y, _, heading, _ = _key_at(inst.pose, *piece.joint[:2], 0, piece.joint[2])
-                joints.append((x, y))
-                keys += _track_keys(x, y, heading, module.info.get("narrowest", module.params["width"]), std)
+                join(x, y, heading, module.info.get("narrowest", module.params["width"]), piece.top)
             edges += edges_of(inst, piece.edges)
             sig = _signature(piece.local)
             index = next((k for k, s in enumerate(signatures) if np.allclose(s, sig, atol=0.01, rtol=0)), None)
@@ -489,8 +551,7 @@ def compile_design(design: Design) -> Result:
     printed = {m.id for m in design.modules if m.printed}
     for c in connections:
         if c.compatible and c.a.type == "track" and not {c.a.module_id, c.b.module_id} <= printed:
-            joints.append((c.a.x, c.a.y))
-            keys += _track_keys(c.a.x, c.a.y, c.a.rotation, c.a.width, std)
+            join(c.a.x, c.a.y, c.a.rotation, c.a.width, BASE + c.a.elevation, (c.a.low, c.b.low))
     found_joints = grid_joints(edges)
     between = [spot for spot, _ in found_joints]
     keys += [key for _, key in found_joints]
@@ -516,7 +577,7 @@ def compile_design(design: Design) -> Result:
         arr = np.array(boxes)
         size = tuple(float(v) for v in arr[:, 3:].max(0) - arr[:, :3].min(0))
     issues.sort(key=lambda i: i.severity != "error")
-    return Result(issues, parts, placed, joints, between, keys, connections, open_ends, size, capacity)
+    return Result(issues, parts, placed, joints, between, keys, hooks, connections, open_ends, size, capacity)
 
 
 # ----------------------------------------------------------------- estimates
@@ -553,6 +614,7 @@ def summary(result: Result) -> dict:
         ],
         "open_ends": result.open_ends,
         "keys": [[round(v, 2) for v in k] for k in result.keys],
+        "hooks": [[round(v, 2) for v in h] for h in result.hooks],
         "capacity": result.capacity,
         "estimate": {"grams": round(grams), "minutes": round(minutes), "note": "Approximate. Your slicer will give exact numbers."},
     }  # fmt: skip

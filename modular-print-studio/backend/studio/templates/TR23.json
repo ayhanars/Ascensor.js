@@ -11,7 +11,7 @@
   "group": "Straights",
   "description": "Slides up to 15 mm longer or shorter, to close a small gap.",
   "generator": "adjustable",
-  "connection_standard": "MCS-2",
+  "connection_standard": "MCS-3",
   "parameters": {
     "length": {
       "type": "number",

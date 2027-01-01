@@ -27,6 +27,10 @@ def _settings(t):
     for k, v in t["parameters"].items():
         for option in v.get("options", []):
             yield {k: option}
+    if "sign" in t["parameters"]:
+        yield {"sign": ""}
+        yield {"sign": "B&B-9!", "building": "hall", "upstairs": 2, "roof": "hip", "side_roads": "both", "equipment": "pumps", "length": 170}
+        yield {"sign": "çay"}
 
 
 def _shape(solid):
@@ -65,6 +69,14 @@ def _designs():
                 vehicle={"width": 45, "length": 110, "height": 40, "side_clearance": 4}, printer={"profile_id": "prusa-mk4", "nozzle": 0.8})  # fmt: skip
     yield chain([("TR01", {}), ("TR22", {}), ("TR05", {"width": 80}), ("TR23", {"width": 80}), ("TR01", {"width": 100})], printer=mini)
     yield chain([("TR02", {"width": 80}), ("TR05", {"width": 80}), ("TR01", {})], mcs_version="MCS-1")
+    yield chain([("TR02", {"width": 80}), ("TR06", {}), ("TR22", {}), ("TR05", {"width": 80})], printer=mini, mcs_version="MCS-2")
+    yield chain([("TR31", {}), ("TR31", {"sign": "TOYS", "colors": "blue"}), ("TR32", {}), ("TR08", {}), ("TR05", {"elevation": 30})])
+    yield dict(modules=[{"id": str(i), "template_id": id, "pose": {"x": 140 * i}} for i, id in enumerate(("TR30", "TR33", "TR35"))], vehicle={"width": 40, "length": 90, "height": 42, "side_clearance": 4}, mcs_version="MCS-2")
+    yield {"modules": [
+        {"id": "t", "template_id": "PT03", "pose": {"x": 30, "y": 10, "rotation": 90}},
+        {"id": "r", "template_id": "TR01", "params": {"elevation": 96}, "pose": {"x": 142.4, "y": 120, "rotation": 0}},
+    ]}  # fmt: skip
+    yield {"modules": [{"id": "t", "template_id": "PT03", "params": {"turns": 1}}], "mcs_version": "MCS-1", "vehicle": {"length": 90, "height": 30}}
     crossing = chain([("TR01", {})])
     crossing["modules"] += [{**crossing["modules"][0], "id": "b", "pose": {"x": 60, "y": -50, "rotation": 80}},
                             {**crossing["modules"][0], "id": "c", "pose": {"x": 156, "y": 2, "rotation": 5}}]  # fmt: skip

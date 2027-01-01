@@ -1,0 +1,53 @@
+import { expect, test } from 'vitest'
+import { build, compile, TEMPLATES } from './engine/design'
+import { scoped } from './engine/kernel'
+import { startEngine } from './engine/parity'
+import { emptyDesign } from './store'
+import { isRoadhouse, looks, paint, surprise } from './variants'
+
+startEngine()
+const houses = TEMPLATES.filter(isRoadhouse)
+const piece = (template_id: string, params: Record<string, string | number>) => ({ id: 'a', template_id, template_version: '1.0', params, pose: { x: 0, y: 0, z: 0, rotation: 0 }, printed: false })
+
+test('random looks always build, print and fit the cars', () => {
+  let seed = 7
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const printers = [['bambu-lab-a1-mini', [170, 170, 180]], ['creality-ender-3', [210, 210, 250]]] as const
+  const seen = new Set<string>()
+  for (const t of houses) for (const [profile_id, bed] of printers) {
+    let now = Object.fromEntries(Object.entries(t.parameters).map(([k, s]) => [k, s.default]))
+    expect(looks(t)).toBe(1472)
+    for (let i = 0; i < 12; i++) {
+      now = surprise(t, now, { car: { width: 32, height: 25 }, bed: [...bed], joined: false }, random)
+      seen.add(`${now.building} ${now.lanes} ${now.side_roads}`)
+      const design = { ...emptyDesign(), printer: { ...emptyDesign().printer, profile_id }, modules: [piece(t.model_id, now)] }
+      const r = scoped(() => { const c = compile(design); return { ok: c.ok, issues: c.issues } }) // prettier-ignore
+      expect(r, JSON.stringify(now)).toEqual({ ok: true, issues: [] })
+    }
+  }
+  expect(seen.size).toBeGreaterThan(10)
+  const t = houses[0]
+  const now = Object.fromEntries(Object.entries(t.parameters).map(([k, s]) => [k, s.default]))
+  for (let i = 0; i < 20; i++) expect(surprise(t, now, { car: { width: 32, height: 25 }, bed: [210, 210, 250], joined: true }, random)).toMatchObject({ lanes: 2, side_roads: 'none' })
+})
+
+test('every part on screen has a colour in every palette', () => {
+  const options = (houses[0].parameters.colors as { options: string[] }).options
+  const all = [
+    ...options.flatMap((colors) => ['hall', 'canopy'].map((building) => ['TR30', { colors, building }] as const)),
+    ['PT03', { turns: 1 }] as const,
+  ]
+  for (const [id, params] of all) {
+    const tones = scoped(() => build({ template_id: id, template_version: '1.0', params }).module.preview!().map(([n]): [string, number] => [n, 1]))
+    const used: string[] = []
+    paint(tones, params as never, (hex) => (used.push(hex), [0, 0, 0]))
+    expect(used).toHaveLength(tones.length)
+    expect(used).not.toContain('#9aa5b1')
+  }
+})
+
+test('the road tower fits the smallest printer', () => {
+  const design = { ...emptyDesign(), printer: { ...emptyDesign().printer, profile_id: 'bambu-lab-a1-mini' }, modules: [piece('PT03', { turns: 2 })] }
+  const r = scoped(() => { const c = compile(design); return { ok: c.ok, issues: c.issues, capacity: c.capacity } }) // prettier-ignore
+  expect(r).toEqual({ ok: true, issues: [], capacity: 8 })
+})
