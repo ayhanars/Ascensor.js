@@ -95,7 +95,7 @@ export function build(s: Source): Built {
 function bedRotation(solid: Solid, bed: number[]): number | null {
   const b = box(solid)
   if (b[5] - b[2] > bed[2] + 1e-6) return null
-  const pts = solid.project().hull().toPolygons().flat()
+  const pts = solid.hull().project().toPolygons().flat()
   for (let deg = 0; deg < 180; deg += 3) {
     const c = Math.cos(deg * RAD)
     const s = Math.sin(deg * RAD)

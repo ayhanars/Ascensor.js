@@ -3,29 +3,26 @@
 import type { Params, Template } from './types'
 
 /** Screen colours per part. Every part also prints on its own, so each can have its own filament. */
-const COMMON = { plot: '#8f979f', posts: '#e8ebee', pumps: '#e8ebee', canopy: '#f4f5f6' }
+const COMMON = { plot: '#7c858f', posts: '#f2f4f6' }
 const PALETTES: Record<string, Record<string, string>> = {
-  classic: { ...COMMON, building: '#ead9b8', roof: '#b5543a', letters: '#3b4a5a' },
-  red: { ...COMMON, building: '#f1efe9', roof: '#c8352e', canopy: '#d63a32', letters: '#c8352e' },
-  blue: { ...COMMON, building: '#dfe8f0', roof: '#2b62a8', canopy: '#2f6fc0', letters: '#2b62a8' },
-  green: { ...COMMON, building: '#eef0e2', roof: '#3b8256', canopy: '#3f9362', letters: '#2f7a4c' },
-  yellow: { ...COMMON, building: '#f6d978', roof: '#4a4f57', canopy: '#f2b61f', letters: '#33383f' },
-  night: { ...COMMON, plot: '#5b626b', building: '#434b57', roof: '#242a33', canopy: '#242a33', letters: '#3fd6e0' },
+  classic: { ...COMMON, building: '#fff4dc', roof: '#e4572e', canopy: '#e4572e', trim: '#1f9e9a', decor: '#e4572e', pumps: '#1f9e9a', panel: '#17474f', letters: '#ffe9b0' },
+  red: { ...COMMON, building: '#e02b20', roof: '#ffffff', canopy: '#e02b20', trim: '#ffc72c', decor: '#ffc72c', pumps: '#e02b20', panel: '#ffffff', letters: '#e02b20' },
+  blue: { ...COMMON, building: '#1e7be0', roof: '#35c4f0', canopy: '#1e7be0', trim: '#ffffff', decor: '#8be4ff', pumps: '#ff4fa0', panel: '#ffffff', letters: '#1260bd' },
+  green: { ...COMMON, building: '#2b3138', roof: '#6fd128', canopy: '#2b3138', trim: '#6fd128', decor: '#6fd128', pumps: '#14181d', panel: '#6fd128', letters: '#14181d' },
+  yellow: { ...COMMON, building: '#ffc61a', roof: '#e8352c', canopy: '#ffc61a', trim: '#ffffff', decor: '#1d2127', pumps: '#e8352c', panel: '#1d2127', letters: '#ffd84d' },
+  night: { ...COMMON, plot: '#4b525c', posts: '#9a5cff', building: '#232a3b', roof: '#3a2a6b', canopy: '#232a3b', trim: '#9a5cff', decor: '#ff3fa4', pumps: '#3fe0e6', panel: '#0f1420', letters: '#3fe0e6' },
 }
-/** Canopies share their colour with the letters' background, so the letters turn white there. */
-const ON_CANOPY: Record<string, string> = { classic: '#3b4a5a', yellow: '#33383f', night: '#3fd6e0' }
 const TOWER = { deck: '#18b0a4', turn: '#ffb02e', leg: '#8f979f' }
 
 /** One red, green and blue value per point, or null for a piece in a single colour. */
 export function paint(tones: [string, number][], params: Params, rgb: (hex: string) => number[]): Float32Array | null {
   let palette: Record<string, string> | undefined = PALETTES[String(params.colors)]
-  if (palette && params.building === 'canopy') palette = { ...palette, letters: ON_CANOPY[String(params.colors)] ?? '#ffffff' }
   if (!palette && tones.some(([t]) => t === 'turn')) palette = TOWER
   if (!palette) return null
   const out = new Float32Array(3 * tones.reduce((sum, [, n]) => sum + n, 0))
   let at = 0
   for (const [tone, n] of tones) {
-    const c = rgb(palette[tone] ?? '#9aa5b1')
+    const c = rgb(tone.startsWith('#') ? tone : (palette[tone] ?? '#9aa5b1')) // figures have their own colours
     for (let i = 0; i < n; i++, at += 3) out.set(c, at)
   }
   return out
@@ -33,7 +30,7 @@ export function paint(tones: [string, number][], params: Params, rgb: (hex: stri
 
 export const isRoadhouse = (t?: Template) => t?.generator === 'roadhouse'
 /** Settings that do nothing for an open canopy. */
-export const HALL_ONLY = ['roof', 'windows', 'upstairs']
+export const HALL_ONLY = ['roof', 'windows', 'upstairs', 'crest']
 
 interface Limits {
   car: { width: number; height: number }
@@ -55,10 +52,10 @@ export function surprise(t: Template, now: Params, { car, bed, joined }: Limits,
     if (joined) Object.assign(out, { lanes: now.lanes, side_roads: now.side_roads })
     // Doors slope at the top, so a wide road needs a higher one for the same car.
     const hall = out.building === 'hall'
-    const least = Math.ceil(hall ? Math.max(width / 2, car.height + 3 + car.width / 2 - 10, car.height + 3) : car.height + 2)
+    const least = Math.ceil(hall ? Math.max(width / 2 + 3, car.height + car.width / 2 - 2, car.height + 3) : car.height + 2)
     const clear = Math.min(90, Math.max(least, size('clear_height')))
     out.clear_height = clear
-    out.upstairs = Math.floor(random() * (1 + Math.min(2, Math.max(0, Math.floor((bed[2] - clear - 16) / 34)))))
+    out.upstairs = Math.floor(random() * (1 + Math.min(2, Math.max(0, Math.floor((bed[2] - clear - 32) / 34)))))
     // The joints stick out 10 mm at every road.
     const sides = { none: 0, left: 1, right: 1, both: 2 }[String(out.side_roads)]!
     const island = size('island')
@@ -76,5 +73,5 @@ export function looks(t: Template): number {
     const s = t.parameters[name]
     return s.type === 'choice' ? s.options.length : s.type === 'number' ? s.max - s.min + 1 : 1
   }
-  return many('side_roads') * many('equipment') * many('lanes') * (1 + HALL_ONLY.reduce((n, name) => n * many(name), 1))
+  return many('side_roads') * many('equipment') * many('lanes') * many('topper') * many('decor') * (1 + HALL_ONLY.reduce((n, name) => n * many(name), 1))
 }

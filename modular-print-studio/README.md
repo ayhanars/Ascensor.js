@@ -59,7 +59,7 @@ designer.
 | Towers | First version: Parking Tower and Slim Tower: open levels that stack on pegs. Road Tower (PT03): cars drive in from the track, climb past parking bays and leave at the top. No lift. |
 | Builders | Track, Garage and Tower are separate builders: each project belongs to one and shows only its pieces. Older mixed projects still open. |
 | Joints | Show joints makes the pieces see-through and draws every hook and key in place. Track joints are part of the pieces: no keys, no glue. Width Change joins tracks of different widths. Adjustable Straight slides 15 mm either way, and sets its own length when added to a gap that is straight ahead. |
-| Drive-through buildings | Gas Station, Car Wash, Drive-Through Diner, Repair Shop, Fire Station and Toll Gate are starting points of one generator (`roadhouse.py`): hall or canopy, one or two lanes, side roads, equipment, roof, windows, floors, sizes and a name. Every lane and side road is a normal track end. Base, walls and roof or canopy print apart and drop together. |
+| Drive-through buildings | Gas Station, Car Wash, Drive-Through Diner, Repair Shop, Fire Station and Toll Gate are starting points of one generator (`roadhouse.py`): hall or canopy, one or two lanes, side roads, equipment, roof, windows, floors, a figure on top, relief decoration, sizes and a name. Every lane and side road is a normal track end. Base, walls and roof or canopy print apart and drop together. |
 | Joints, still missing | Garages with different compartment sizes, tracks to garages or stacked towers, and an adapter to other brands' track. |
 | Scale car | A blueprint of the user's car, at the size under "Your cars". Drawn only, never exported. |
 | Smart Garage, still missing | Sliding and hinged doors, drawers, printed text labels. |
@@ -101,7 +101,8 @@ template JSON + settings -> generator -> path + section -> sweep -> solid
   under the next level, and the posts carry the weight.
 - `backend/studio/road_tower.py`: an oval spiral of level decks and climbing quarter turns.
   Each part stands on pegs of the same part one turn lower, so taller means more copies.
-- `backend/studio/roadhouse.py`: the drive-through buildings.
+- `backend/studio/roadhouse.py`: the drive-through buildings. Their lettering, figures and
+  decorations are drawn in `art.json`, which both engines read.
 - `web/src/Car.tsx`: the blueprint car and where it stands.
 - `backend/studio/design.py`: splitting, connections, overlaps, car and printer checks.
   Oversized modules are rebuilt as shorter pieces with real connectors, not sliced.

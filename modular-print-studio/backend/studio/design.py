@@ -99,7 +99,7 @@ def bed_rotation(solid: m3.Manifold, bed: tuple[float, float, float]) -> float |
     box = solid.bounding_box()
     if box[5] - box[2] > bed[2] + 1e-6:
         return None
-    pts = np.concatenate([np.asarray(p) for p in solid.project().hull().to_polygons()])
+    pts = np.concatenate([np.asarray(p) for p in solid.hull().project().to_polygons()])
     for deg in range(0, 180, 3):
         a = math.radians(deg)
         x = pts @ (math.cos(a), -math.sin(a))

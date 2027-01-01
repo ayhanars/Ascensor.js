@@ -56,14 +56,45 @@
         "nothing",
         "pumps",
         "brushes",
-        "booths"
+        "booths",
+        "tires"
+      ]
+    },
+    "topper": {
+      "type": "choice",
+      "label": "Big figure on top",
+      "default": "burger",
+      "options": [
+        "none",
+        "flame",
+        "drop",
+        "bolt",
+        "burger",
+        "wheel",
+        "star",
+        "rocket"
+      ]
+    },
+    "decor": {
+      "type": "choice",
+      "label": "Decoration",
+      "default": "checks",
+      "options": [
+        "none",
+        "stripes",
+        "flames",
+        "waves",
+        "zigzag",
+        "checks"
       ]
     },
     "roof": {
       "type": "choice",
       "label": "Roof of a hall",
-      "default": "hip",
+      "default": "stepped",
       "options": [
+        "rounded",
+        "stepped",
         "flat",
         "gable",
         "hip",
@@ -71,14 +102,26 @@
         "sawtooth"
       ]
     },
+    "crest": {
+      "type": "choice",
+      "label": "Top edge of a hall",
+      "default": "arch",
+      "options": [
+        "none",
+        "swoop",
+        "arch",
+        "wave"
+      ]
+    },
     "windows": {
       "type": "choice",
       "label": "Windows of a hall",
-      "default": "tall",
+      "default": "round",
       "options": [
         "square",
         "tall",
-        "round"
+        "round",
+        "slanted"
       ]
     },
     "upstairs": {

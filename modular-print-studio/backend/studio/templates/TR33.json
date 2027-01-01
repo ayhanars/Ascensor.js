@@ -51,12 +51,41 @@
     "equipment": {
       "type": "choice",
       "label": "On the islands",
-      "default": "nothing",
+      "default": "tires",
       "options": [
         "nothing",
         "pumps",
         "brushes",
-        "booths"
+        "booths",
+        "tires"
+      ]
+    },
+    "topper": {
+      "type": "choice",
+      "label": "Big figure on top",
+      "default": "wheel",
+      "options": [
+        "none",
+        "flame",
+        "drop",
+        "bolt",
+        "burger",
+        "wheel",
+        "star",
+        "rocket"
+      ]
+    },
+    "decor": {
+      "type": "choice",
+      "label": "Decoration",
+      "default": "zigzag",
+      "options": [
+        "none",
+        "stripes",
+        "flames",
+        "waves",
+        "zigzag",
+        "checks"
       ]
     },
     "roof": {
@@ -64,6 +93,8 @@
       "label": "Roof of a hall",
       "default": "sawtooth",
       "options": [
+        "rounded",
+        "stepped",
         "flat",
         "gable",
         "hip",
@@ -71,14 +102,26 @@
         "sawtooth"
       ]
     },
+    "crest": {
+      "type": "choice",
+      "label": "Top edge of a hall",
+      "default": "none",
+      "options": [
+        "none",
+        "swoop",
+        "arch",
+        "wave"
+      ]
+    },
     "windows": {
       "type": "choice",
       "label": "Windows of a hall",
-      "default": "square",
+      "default": "slanted",
       "options": [
         "square",
         "tall",
-        "round"
+        "round",
+        "slanted"
       ]
     },
     "upstairs": {

@@ -31,6 +31,10 @@ def _settings(t):
         yield {"sign": ""}
         yield {"sign": "B&B-9!", "building": "hall", "upstairs": 2, "roof": "hip", "side_roads": "both", "equipment": "pumps", "length": 170}
         yield {"sign": "çay"}
+        looks = {k: v["options"] for k, v in t["parameters"].items() if v["type"] == "choice" and k != "colors"}
+        # Every option of every choice comes up, in changing company.
+        for i in range(8):
+            yield {"sign": "QUICK FOX 27", "upstairs": i % 3, "lanes": 1 + i % 2, **{k: v[(i + j) % len(v)] for j, (k, v) in enumerate(looks.items())}}
 
 
 def _shape(solid):

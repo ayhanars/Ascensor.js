@@ -137,6 +137,7 @@ const BUILDING_STEPS = [
   'Join the base to the road like any other piece.',
   'Halls: set the walls into the groove on the islands, then drop the roof into the top of the walls.',
   'Canopies: lower the canopy onto the pegs of the posts.',
+  'Push the tongue of the big figure, if there is one, into the slot on top.',
   'Nothing needs glue, so you can lift the roof off to reach the cars.',
 ]
 const ROAD_TOWER_STEPS = [
@@ -179,7 +180,7 @@ function guide(name: string, r: Compiled, design: Design): string {
 
   // Parts on top would hide what is under them. Low pieces first, so a bridge is drawn over what passes under it.
   const shapes = r.placed
-    .filter((p) => !p.front && !/_(cover|building|roof|canopy|leg)$/.test(r.parts[p.part]?.name ?? ''))
+    .filter((p) => !p.front && !/_(cover|building|roof|canopy|leg|topper)$/.test(r.parts[p.part]?.name ?? ''))
     .map((p) => ({ part: p.part, polys: p.solid.project().toPolygons(), top: p.solid.boundingBox().max[2] }))
     .sort((a, b) => a.top - b.top)
   const pts = shapes.flatMap((s) => s.polys.flat())

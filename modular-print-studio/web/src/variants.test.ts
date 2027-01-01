@@ -9,14 +9,16 @@ startEngine()
 const houses = TEMPLATES.filter(isRoadhouse)
 const piece = (template_id: string, params: Record<string, string | number>) => ({ id: 'a', template_id, template_version: '1.0', params, pose: { x: 0, y: 0, z: 0, rotation: 0 }, printed: false })
 
-test('random looks always build, print and fit the cars', () => {
-  let seed = 7
-  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+let seed = 7
+const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+
+// One test per building, as each look takes a while to build.
+test.each(houses.map((t) => [t.name, t] as const))('random looks of the %s always build, print and fit the cars', (_, t) => {
   const printers = [['bambu-lab-a1-mini', [170, 170, 180]], ['creality-ender-3', [210, 210, 250]]] as const
   const seen = new Set<string>()
-  for (const t of houses) for (const [profile_id, bed] of printers) {
+  for (const [profile_id, bed] of printers) {
     let now = Object.fromEntries(Object.entries(t.parameters).map(([k, s]) => [k, s.default]))
-    expect(looks(t)).toBe(1472)
+    expect(looks(t)).toBe(647040)
     for (let i = 0; i < 12; i++) {
       now = surprise(t, now, { car: { width: 32, height: 25 }, bed: [...bed], joined: false }, random)
       seen.add(`${now.building} ${now.lanes} ${now.side_roads}`)
@@ -25,7 +27,10 @@ test('random looks always build, print and fit the cars', () => {
       expect(r, JSON.stringify(now)).toEqual({ ok: true, issues: [] })
     }
   }
-  expect(seen.size).toBeGreaterThan(10)
+  expect(seen.size).toBeGreaterThan(5)
+})
+
+test('a new look keeps joined roads', () => {
   const t = houses[0]
   const now = Object.fromEntries(Object.entries(t.parameters).map(([k, s]) => [k, s.default]))
   for (let i = 0; i < 20; i++) expect(surprise(t, now, { car: { width: 32, height: 25 }, bed: [210, 210, 250], joined: true }, random)).toMatchObject({ lanes: 2, side_roads: 'none' })

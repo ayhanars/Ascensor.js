@@ -23,10 +23,15 @@ function close(got: number[], want: number[], label: string) {
 }
 
 export function compareModules(part: number, of: number) {
+  // Small groups, so that the slow pieces are shared out over the test files.
   const ids = [...new Set(reference.modules.map((m) => m.template))]
-  for (const id of ids.filter((_, i) => i % of === part))
-    test(`${id} matches the server`, () => {
-      for (const c of reference.modules.filter((m) => m.template === id)) {
+  const groups = ids.flatMap((id) => {
+    const cases = reference.modules.filter((m) => m.template === id)
+    return Array.from({ length: Math.ceil(cases.length / 15) }, (_, i) => ({ id, from: i * 15, cases: cases.slice(i * 15, (i + 1) * 15) }))
+  })
+  for (const { id, from, cases } of groups.filter((_, i) => i % of === part))
+    test(`${id} matches the server, case ${from + 1} to ${from + cases.length}`, () => {
+      for (const c of cases) {
         const label = `${id} ${JSON.stringify(c.params)}`
         const source = { template_id: id, template_version: '1.0', params: c.params }
         if (c.error) {

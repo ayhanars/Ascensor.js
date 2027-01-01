@@ -1,5 +1,6 @@
 import itertools
 import math
+import random
 
 import manifold3d as m3
 import numpy as np
@@ -18,11 +19,14 @@ def parts(template="TR30", clearance=0.18, **params):
     return {p.role: p for p in split(template, "1.0", tuple(sorted(params.items())), BED, clearance)}
 
 
-def looks():
-    for side, things, roof, windows, up, lanes in itertools.product(SPECS["side_roads"]["options"], SPECS["equipment"]["options"], SPECS["roof"]["options"], SPECS["windows"]["options"], (0, 1, 2), (1, 2)):
-        yield {"building": "hall", "side_roads": side, "equipment": things, "roof": roof, "windows": windows, "upstairs": up, "lanes": lanes}
-    for side, things, lanes in itertools.product(SPECS["side_roads"]["options"], SPECS["equipment"]["options"], (1, 2)):
-        yield {"building": "canopy", "side_roads": side, "equipment": things, "lanes": lanes}
+CHOICES = {k: v["options"] for k, v in SPECS.items() if v["type"] == "choice" and k != "colors"}
+
+
+def looks(n, seed):
+    """Random looks that between them use every option many times."""
+    rng = random.Random(seed)
+    for _ in range(n):
+        yield {**{k: rng.choice(v) for k, v in CHOICES.items()}, "upstairs": rng.randrange(3), "lanes": rng.randrange(1, 3), "sign": rng.choice(["", "GO!", "QUICK FOX 27"])}
 
 
 def unsupported(solid):
@@ -37,15 +41,36 @@ def unsupported(solid):
     return [sorted(np.ptp([a[i], b[i], c[i]], axis=0)[:2]) for i in np.where(hit)[0]]
 
 
-@pytest.mark.parametrize("quarter", range(4))
-def test_every_look_builds_as_sound_separate_parts(quarter):
-    every = list(looks())
-    assert len(every) == 1472
-    for look in every[quarter::4]:
+@pytest.mark.parametrize("part", range(4))
+def test_every_look_builds_as_sound_separate_parts_without_supports(part):
+    seen = set()
+    for look in looks(90, part):
+        seen |= {*look.items()}
         pieces = parts(length=150, **look)
-        assert set(pieces) == ({"", "building", "roof"} if look["building"] == "hall" else {"", "canopy"}), look
+        want = {"", "building", "roof"} if look["building"] == "hall" else {"", "canopy"}
+        assert set(pieces) == want | ({"topper"} if look["topper"] != "none" else set()), look
         for role, p in pieces.items():
             assert p.solid.status() == m3.Error.NoError and len(p.flat.decompose()) == 1, (look, role)
+            assert_printable(p.flat, (look, role))
+    assert len(seen) == sum(len(v) for v in CHOICES.values()) + 3 + 2 + 3
+
+
+def assert_printable(solid, label):
+    for small, large in unsupported(solid):
+        # Ledges of a nozzle line or two, short flat bridges between two sides, and narrow grooves in the face on the bed.
+        assert small <= 0.85 or large <= 20.1 or small <= 5.01, (label, small, large)
+
+
+@pytest.mark.parametrize("name", CHOICES["topper"][1:])
+@pytest.mark.parametrize("building", ["hall", "canopy"])
+def test_figures_stand_in_their_slot(name, building):
+    by = parts("TR31", building=building, topper=name)
+    figure, host = by["topper"], by["roof" if building == "hall" else "canopy"]
+    for z in (0, 1, 4, 9):
+        assert (host.solid ^ figure.solid.translate((0, 0, z))).volume() < 1e-2
+    for move in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, -1)):
+        assert (host.solid ^ figure.solid.translate(move)).volume() > 1
+    assert figure.flat.bounding_box()[2] == 0 and figure.flat.bounding_box()[5] <= 7.01
 
 
 @pytest.mark.parametrize("template", HOUSES)
@@ -60,15 +85,6 @@ def test_parts_go_together_by_hand(template, clearance):
         if lower in by and upper in by:
             for move in ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, -0.1)):
                 assert (by[lower].solid ^ by[upper].solid.translate(move)).volume() > 1, (lower, move)
-
-
-@pytest.mark.parametrize("template", HOUSES)
-@pytest.mark.parametrize("building", ["hall", "canopy"])
-def test_nothing_needs_supports(template, building):
-    for role, p in parts(template, building=building, windows="square", side_roads="none").items():
-        for small, large in unsupported(p.flat):
-            # Ledges of a nozzle line or two, or short flat bridges between two sides.
-            assert small <= 0.85 or large <= 20.1, (role, small, large)
 
 
 @pytest.mark.parametrize("building", ["hall", "canopy"])
@@ -97,22 +113,23 @@ def test_cars_drive_through_every_lane_and_side_road(building, equipment, lanes)
 
 
 def test_sign_reads_the_right_way_on_both_sides():
-    shell = parts("TR31", sign="L", windows="round")["building"].solid
-    b = shell.bounding_box()
-    for face, left in ((-1, -1), (1, 1)):  # which side it is on, and where its left is
-        y = b[1] - 0.1 if face < 0 else b[4] - 0.5
-        letter = shell ^ m3.Manifold.cube((300, 0.6, 300)).translate((-50, y, 0))
+    look = {"windows": "round", "crest": "none", "decor": "none", "topper": "none", "roof": "flat"}
+    plain = parts("TR31", sign="", **look)["building"].solid
+    # Only the letters stand out further than their panel, 0.8 mm.
+    for face in (-1, 1):
+        y = face * (46 - 3 + 1.2)
+        letter = (parts("TR31", sign="L", **look)["building"].solid - plain) ^ m3.Manifold.cube((300, 0.6, 300)).translate((-50, y - 0.3, 0))
         x0, _, z0, x1, _, z1 = letter.bounding_box()
         assert z1 - z0 > 8
-        foot = letter ^ m3.Manifold.cube((300, 300, 1)).translate((-50, -150, z0))
-        stem = letter ^ m3.Manifold.cube((300, 300, 1)).translate((-50, -150, z1 - 1))
-        fx, sx = foot.bounding_box(), stem.bounding_box()
-        assert sx[3] - sx[0] < 2 < fx[3] - fx[0]
-        assert (sx[0] == pytest.approx(x0, abs=0.01)) if left < 0 else (sx[3] == pytest.approx(x1, abs=0.01))
+        foot = (letter ^ m3.Manifold.cube((300, 300, 1)).translate((-50, -150, z0 + 0.3))).bounding_box()
+        stem = (letter ^ m3.Manifold.cube((300, 300, 1)).translate((-50, -150, z1 - 1.3))).bounding_box()
+        assert stem[3] - stem[0] < 3 < foot[3] - foot[0]
+        # The foot of an L runs to the reader's right.
+        assert (foot[3] > stem[3] + 1) if face < 0 else (foot[0] < stem[0] - 1)
 
 
 def test_problems_are_explained():
-    for params in ({"sign": "ÇAY"}, {"sign": "X" * 21}, {"sign": "FAR TOO LONG A NAME", "length": 60}, {"side_roads": "left", "length": 100}, {"building": "hall", "width": 120, "clear_height": 40}):
+    for params in ({"sign": "ÇAY"}, {"sign": "X" * 21}, {"sign": "FAR TOO LONG A NAME", "length": 60}, {"side_roads": "left", "length": 100}, {"building": "hall", "width": 120, "clear_height": 50}):
         with pytest.raises(ParameterError):
             build("TR30", "1.0", params)
     build("TR30", "1.0", {"sign": ""})
