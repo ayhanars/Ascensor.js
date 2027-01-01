@@ -142,20 +142,29 @@ try {
   const tower = await download()
   check(['tower_entrance', 'tower_top', 'tower_leg'].every((n) => tower.some((s) => s.includes(n))) && !tower.some((n) => n.includes('connector_key')), `the road tower prints without keys (${tower.length})`)
 
-  // Road styles: a new piece follows the track, and the whole track changes at once, its gate included.
-  await fresh(/^Dragon ride/)
-  check((await page.locator('.pieces li').count()) === 7, 'a dragon to drive through')
-  const style = (name) => page.getByRole('button', { name, exact: true })
-  await page.getByRole('button', { name: 'Short Straight' }).first().click()
-  await ready()
-  check((await style('Dragon').first().getAttribute('aria-pressed')) === 'true', 'a new piece follows the style of the track')
-  await page.getByRole('button', { name: /Whole project/ }).click()
-  await style('Race').click()
-  await ready()
-  await page.locator('.pieces button').nth(3).click()
-  check((await style('Race').evaluateAll((all) => all.map((b) => b.getAttribute('aria-pressed')).join())) === 'true,true', 'one click changes every road and the gate')
-  const ride = await download()
-  check(['big_gate', 'big_gate_face'].every((n) => ride.some((s) => s.replace(/(_x\d+)?\.stl$/, '').endsWith(`_${n}`))), `the gate prints as a base and a face (${ride.length})`)
+  // New road shapes, each in a starter track that closes and is ready to print.
+  for (const [starter, pieces, file] of [[/^Figure eight/, 8, 'climbing_curve'], [/^Wall ride/, 4, 'wall_curve'], [/^There and back/, 5, 'turnaround']]) {
+    await fresh(starter)
+    check((await page.locator('.pieces li').count()) === pieces, `${file}: ${pieces} pieces`)
+    check(/^Ready to print/.test((await page.getByRole('status').allInnerTexts()).join()), `${file}: ready to print`)
+    const all = await download()
+    check(all.some((s) => s.includes(file)), `${file}: in the download (${all.length})`)
+  }
+
+  // Road styles and the gate are not offered, but a project that has them can be changed back.
+  check((await page.getByRole('button', { name: 'Big Gate' }).count()) === 0, 'no gate in the library')
+  check((await page.getByText('Style of all roads').count()) === 0, 'no road styles')
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => localStorage[k].includes('"design"'))
+    const draft = JSON.parse(localStorage[key])
+    draft.design.modules = draft.design.modules.slice(1, 2)
+    draft.design.modules[0].params.theme = 'dragon'
+    localStorage[key] = JSON.stringify(draft)
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Plain', exact: true }).click()
+  await page.getByText('Style of all roads').waitFor({ state: 'detached' })
+  check(true, 'an older project with a style can go back to plain')
   check(problems.length === 0, `no errors on the page ${problems}`)
 } catch (e) {
   await page.screenshot({ path: 'smoke-failure.png' })

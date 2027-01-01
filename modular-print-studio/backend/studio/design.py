@@ -1,5 +1,6 @@
 """Turns a saved design (parameters and poses) into checked, printable parts."""
 
+import itertools
 import math
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -88,8 +89,7 @@ class Piece:
     local: m3.Manifold  # moved to a common origin, to recognise equal parts
     note: str = ""  # added to the label
     role: str = ""  # "cover" or "roof" for parts that aren't the main ones
-    joint: tuple[float, float, float] | None = None  # track joint with the piece before: x, y, heading
-    top: float = 0.0  # road height at that joint
+    joints: tuple = ()  # track joints with the parts before: x, y, heading, road height
     rect: tuple[float, float, float, float] | None = None  # compartments, from the front
     edges: tuple = ()  # key positions around compartments
 
@@ -207,14 +207,57 @@ def split(template_id: str, version: str, params: tuple, bed: tuple, clearance: 
                 out.append(Piece(solid, turn, flat, flat, items[i].note, items[i].role))
                 continue
             # Equal pieces of one module, and of different modules, are printed as copies.
-            local, joint = solid, None
+            local, joint = solid, ()
             if module.path:
                 f = module.path.frame(edges[i])
-                joint = (f.x, f.y, math.degrees(f.heading)) if i else None
+                if i:
+                    joint = ((f.x, f.y, math.degrees(f.heading), min(module.path.frame(edges[i] + d).z for d in (-10, 10))),)
                 local = solid.translate((-f.x, -f.y, 0)).rotate((0, 0, -math.degrees(f.heading)))
             note = f" (part {i + 1} of {len(solids)})" if len(solids) > 1 else ""
-            out.append(Piece(solid, turn, solid, local, note, joint=joint, top=min(module.path.frame(edges[i] + d).z for d in (-10, 10)) if joint else 0.0))
+            out.append(Piece(solid, turn, solid, local, note, joints=joint))
         return out
+    return _slice(module, whole, bed, clearance, std)
+
+
+def _slice(module: Module, whole: m3.Manifold, bed: tuple, clearance: float, std: mcs.Standard) -> list[Piece] | None:
+    """Cuts a junction along planes. Each road that crosses one gets a joint."""
+    top = BASE + module.params.get("elevation", 0.0)
+    for n in range(1, len(module.slices) + 1):
+        planes = [plane for plane, _ in module.slices[:n]]
+        joints = [j for _, spots in module.slices[:n] for j in spots]
+        sides = list(itertools.product((1, -1), repeat=n))
+        # Every face that gets a hook and a slot: (x, y, heading), its part, and if it is an end of the whole piece.
+        faces = []
+        for x, y, heading, end in [*((p.x, p.y, p.rotation, True) for p in module.ports), *((x, y, h + k, False) for x, y, h in joints for k in (0, 180))]:
+            a = math.radians(heading)
+            inside = (x - math.cos(a), y - math.sin(a))
+            faces.append((x, y, heading, tuple(1 if inside[0] * nx + inside[1] * ny > d else -1 for nx, ny, d in planes), end))
+        out = []
+        for side in sides:
+            solid = whole
+            for k, (nx, ny, d) in zip(side, planes):
+                solid = solid.trim_by_plane((k * nx, k * ny, 0), k * d)
+            mine = [f for f in faces if f[3] == side]
+            if std.built_in:
+                hooks = [mcs.hook(x, y, h, 0, top) if end else whole ^ mcs.hook(x, y, h, 0, top + 12) for x, y, h, _, end in mine]
+                cutter = [mcs.slot(x, y, h, clearance, top + 12) for x, y, h, _, _ in mine]
+                solid = m3.Manifold.batch_boolean([solid, *hooks], m3.OpType.Add)
+            else:
+                cutter = [mcs.pockets(x, y, h, module.params["width"], clearance, std) for x, y, h, _, _ in mine]
+            solid = solid - m3.Manifold.batch_boolean(cutter, m3.OpType.Add)
+            turn = bed_rotation(solid, bed)
+            if turn is None:
+                break
+            b = solid.bounding_box()
+            at = math.degrees(math.atan2((b[1] + b[4]) / 2 - module.hub[1], (b[0] + b[3]) / 2 - module.hub[0]))
+            local = solid.translate((-module.hub[0], -module.hub[1], 0)).rotate((0, 0, -90 * math.floor((at + 20) / 90)))
+            note = f" (part {len(out) + 1} of {len(sides)})"
+            # Parts that differ only by rounding print as copies of one.
+            twin = next((p for p in out if np.allclose(_signature(p.local), _signature(local), atol=0.05, rtol=0)), None)
+            turn, flat, local = (twin.turn, twin.flat, twin.local) if twin else (turn, solid, local)
+            out.append(Piece(solid, turn, flat, local, note, joints=() if out else tuple((*j, top) for j in joints)))
+        else:
+            return out
     return None
 
 
@@ -537,9 +580,9 @@ def compile_design(design: Design) -> Result:
             issues.append(Issue("warning", "split", f"{name} is larger than your print bed, so it will print in {bodies} connecting parts.", [inst.id]))
 
         for piece in pieces:
-            if piece.joint:
-                x, y, _, heading, _ = _key_at(inst.pose, *piece.joint[:2], 0, piece.joint[2])
-                join(x, y, heading, module.info.get("narrowest", module.params["width"]), piece.top)
+            for x, y, heading, top in piece.joints:
+                x, y, _, heading, _ = _key_at(inst.pose, x, y, 0, heading)
+                join(x, y, heading, module.info.get("narrowest", module.params["width"]), top)
             edges += edges_of(inst, piece.edges)
             sig = _signature(piece.local)
             index = next((k for k, s in enumerate(signatures) if np.allclose(s, sig, atol=0.01, rtol=0)), None)

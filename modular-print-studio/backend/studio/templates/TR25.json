@@ -1,0 +1,102 @@
+{
+  "model_id": "TR25",
+  "name": "Climbing Curve",
+  "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M4 34V30C18 30 23 22 24 7H37C36 27 24 34 4 34Z",
+    "filled": true
+  },
+  "version": "1.0",
+  "group": "Curves",
+  "description": "Turns and climbs at once. Turn it around to go down.",
+  "generator": "climbing_curve",
+  "connection_standard": "MCS-3",
+  "parameters": {
+    "direction": {
+      "type": "choice",
+      "label": "Turns",
+      "default": "left",
+      "options": [
+        "left",
+        "right"
+      ]
+    },
+    "radius": {
+      "type": "number",
+      "label": "Curve radius",
+      "default": 140,
+      "min": 40,
+      "max": 400,
+      "step": 5,
+      "unit": "mm"
+    },
+    "angle": {
+      "type": "number",
+      "label": "Angle",
+      "default": 90,
+      "min": 30,
+      "max": 180,
+      "step": 5,
+      "unit": "deg"
+    },
+    "height": {
+      "type": "number",
+      "label": "Climb",
+      "default": 20,
+      "min": 5,
+      "max": 60,
+      "step": 1,
+      "unit": "mm"
+    },
+    "elevation": {
+      "type": "number",
+      "label": "Height off the ground",
+      "default": 0,
+      "min": 0,
+      "max": 150,
+      "step": 5,
+      "unit": "mm",
+      "advanced": true
+    },
+    "width": {
+      "type": "number",
+      "label": "Track width",
+      "default": 60,
+      "min": 40,
+      "max": 120,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_height": {
+      "type": "number",
+      "label": "Side wall height",
+      "default": 8,
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_thickness": {
+      "type": "number",
+      "label": "Side wall thickness",
+      "default": 2.4,
+      "min": 1.2,
+      "max": 5,
+      "step": 0.2,
+      "unit": "mm",
+      "shared": true,
+      "advanced": true
+    }
+  },
+  "connections": {
+    "a": "standard_track",
+    "b": "standard_track"
+  },
+  "export_formats": [
+    "stl",
+    "3mf"
+  ]
+}

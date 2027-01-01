@@ -10,6 +10,7 @@
   "version": "1.0",
   "group": "Structures",
   "description": "Drive through a dragon's mouth, a race start arch or a city skyline.",
+  "hidden": true,
   "generator": "gate",
   "connection_standard": "MCS-3",
   "parameters": {

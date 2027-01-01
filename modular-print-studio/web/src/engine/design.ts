@@ -66,7 +66,7 @@ interface Cut {
   local: Solid
   note: string
   role: string
-  joint?: [x: number, y: number, heading: number, top: number]
+  joints?: [x: number, y: number, heading: number, top: number][]
   rect?: Rect
   edges?: Edge[]
 }
@@ -219,16 +219,66 @@ export function split(s: Source, bed: number[], clearance: number, standard?: De
         const cut: Cut = { solid, turn: turns[i]!, flat: solid, local: solid, note, role: '' }
         if (module.path) {
           const f = module.path.frame(edges[i])
-          if (i) cut.joint = [f.x, f.y, f.heading / RAD, Math.min(...[-10, 10].map((d) => module.path!.frame(edges[i] + d).z))]
+          if (i) cut.joints = [[f.x, f.y, f.heading / RAD, Math.min(...[-10, 10].map((d) => module.path!.frame(edges[i] + d).z))]]
           cut.local = keep(solid.translate([-f.x, -f.y, 0]).rotate([0, 0, -f.heading / RAD]))
         }
         return cut
       })
     }
-    return null
+    return slice(module, whole, bed, clearance, standard)
   })
   cuts.set(id, made)
   return made
+}
+
+const signature = (m: Solid) => [...box(m), m.volume() / 1000, m.surfaceArea() / 1000]
+
+/** Cuts a junction along planes. Each road that crosses one gets a joint. Runs inside `scoped`. */
+function slice(module: Module, whole: Solid, bed: number[], clearance: number, standard?: Design['mcs_version']): Cut[] | null {
+  const { slices = [], hub = [0, 0] } = module
+  const top = BASE + (module.params.elevation ?? 0)
+  for (let n = 1; n <= slices.length; n++) {
+    const planes = slices.slice(0, n).map(([plane]) => plane)
+    const joints = slices.slice(0, n).flatMap(([, spots]) => spots)
+    const sides = planes.reduce<number[][]>((all) => all.flatMap((s) => [[...s, 1], [...s, -1]]), [[]]) // prettier-ignore
+    // Every face that gets a hook and a slot, and the part it is on.
+    const faces = [
+      ...module.ports.map((e) => ({ x: e.x, y: e.y, heading: e.rotation, end: true })),
+      ...joints.flatMap(([x, y, h]) => [0, 180].map((k) => ({ x, y, heading: h + k, end: false }))),
+    ].map((f) => {
+      const inside = [f.x - Math.cos(f.heading * RAD), f.y - Math.sin(f.heading * RAD)]
+      return { ...f, side: planes.map(([nx, ny, d]) => (inside[0] * nx + inside[1] * ny > d ? 1 : -1)).join() }
+    })
+    const out: Omit<Cut, 'note' | 'role'>[] = []
+    for (const side of sides) {
+      const mine = faces.filter((f) => f.side === side.join())
+      let solid = planes.reduce((m, [nx, ny, d], i) => m.trimByPlane([side[i] * nx, side[i] * ny, 0], side[i] * d), whole)
+      if (builtIn(standard)) {
+        const hooks = mine.map(({ x, y, heading, end }) => (end ? hook(x, y, heading, 0, top) : whole.intersect(hook(x, y, heading, 0, top + 12))))
+        solid = union([solid, ...hooks]).subtract(union(mine.map(({ x, y, heading }) => slot(x, y, heading, clearance, top + 12))))
+      } else solid = solid.subtract(union(mine.map(({ x, y, heading }) => pockets(x, y, heading, module.params.width, clearance, standard))))
+      const turn = bedRotation(solid, bed)
+      if (turn === null) break
+      const b = box(solid)
+      const at = Math.atan2((b[1] + b[4]) / 2 - hub[1], (b[0] + b[3]) / 2 - hub[0]) / RAD
+      const local = solid.translate([-hub[0], -hub[1], 0]).rotate([0, 0, -90 * Math.floor((at + 20) / 90)])
+      // Parts that differ only by rounding print as copies of one.
+      const sig = signature(local)
+      const twin = out.find((c) => signature(c.local).every((v, k) => Math.abs(v - sig[k]) <= 0.05))
+      out.push(twin ? { ...twin, solid } : { solid, turn, flat: solid, local })
+    }
+    if (out.length < sides.length) continue
+    return out.map((c, i) => ({
+      solid: keep(c.solid),
+      turn: c.turn,
+      flat: keep(c.flat),
+      local: keep(c.local),
+      note: ` (part ${i + 1} of ${out.length})`,
+      role: '',
+      joints: i ? [] : joints.map((j): [number, number, number, number] => [...j, top]),
+    }))
+  }
+  return null
 }
 
 const place = (m: Solid, pose: Pose) => m.rotate([0, 0, pose.rotation]).translate([pose.x, pose.y, pose.z ?? 0])
@@ -480,13 +530,12 @@ export function compile(design: Design): Compiled {
     if (bodies > 1 && !module.parts && !grid?.byDesign)
       issues.push({ severity: 'warning', code: 'split', message: `${name} is larger than your print bed, so it will print in ${bodies} connecting parts.`, modules: [piece.id] })
     for (const cut of pieces) {
-      if (cut.joint) {
-        const [jx, jy, heading, top] = cut.joint
+      for (const [jx, jy, heading, top] of cut.joints ?? []) {
         const [x, y] = spot(piece.pose, jx, jy)
         join(x, y, heading + piece.pose.rotation, module.info.narrowest ?? module.params.width, top)
       }
       placeEdges(piece, cut.edges ?? [])
-      const sig = [...box(cut.local), cut.local.volume() / 1000, cut.local.surfaceArea() / 1000]
+      const sig = signature(cut.local)
       let index = signatures.findIndex((s) => s.every((v, k) => Math.abs(v - sig[k]) <= 0.01))
       if (index < 0) {
         index = parts.length

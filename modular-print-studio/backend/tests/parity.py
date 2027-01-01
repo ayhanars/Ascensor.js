@@ -84,6 +84,8 @@ def _designs():
     yield chain([("TR31", {}), ("TR31", {"sign": "TOYS", "colors": "blue"}), ("TR32", {}), ("TR08", {}), ("TR05", {"elevation": 30})])
     yield chain([("TR24", {"theme": "dragon"}), ("TR06", {"theme": "dragon"}), ("TR12", {"theme": "dragon"}), ("TR23", {"theme": "race"}), ("TR24", {"gate": "city", "theme": "city"})], printer=mini)
     yield chain([("TR24", {"theme": "race"}), ("TR02", {"theme": "city"}), ("TR05", {"theme": "dragon"})], mcs_version="MCS-2")
+    yield chain([("TR01", {"elevation": 5}), ("TR25", {"elevation": 5, "height": 40, "angle": 150}), ("TR26", {"elevation": 45, "angle": 180}), ("TR27", {"exits": 3, "elevation": 45})], printer=mini)
+    yield dict(modules=[{"id": str(i), "template_id": id, "pose": {"x": 300 * i, "rotation": 20 * i}} for i, id in enumerate(("TR27", "TR28", "TR25"))], printer=mini, mcs_version="MCS-2")
     yield dict(modules=[{"id": str(i), "template_id": id, "pose": {"x": 140 * i}} for i, id in enumerate(("TR30", "TR33", "TR35"))], vehicle={"width": 40, "length": 90, "height": 42, "side_clearance": 4}, mcs_version="MCS-2")
     yield {"modules": [
         {"id": "t", "template_id": "PT03", "pose": {"x": 30, "y": 10, "rotation": 90}},
