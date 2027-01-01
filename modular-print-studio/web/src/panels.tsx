@@ -19,7 +19,7 @@ export function Library({ onAdded }: { onAdded?: () => void }) {
   const categories = Object.keys(BUILDERS).filter((c) => c === builder || used.split(',').includes(c))
   const [chosen, choose] = useState<string | null>(null)
   const category = chosen && categories.includes(chosen) ? chosen : builder
-  const shown = templates.filter((t) => t.category === category || (category === 'track' && isRoadTower(t)))
+  const shown = templates.filter((t) => !t.hidden && (t.category === category || (category === 'track' && isRoadTower(t))))
   const groups = [...new Set(shown.map((t) => t.group))]
   const order = Object.keys(GROUP_COLORS)
   groups.sort((a, b) => order.indexOf(a) - order.indexOf(b))
@@ -195,7 +195,8 @@ function PieceSettings({ id }: { id: string }) {
   const { setParam, turnAround, duplicate, remove, rotate, select, setPrinted } = useStudio.getState()
   if (!piece || !template) return null
   const open = piece.params.building === 'canopy'
-  const own = Object.entries(template.parameters).filter(([name, s]) => !('shared' in s && s.shared) && !(open && HALL_ONLY.includes(name)))
+  // Road styles are hidden for now, except where a project already has one.
+  const own = Object.entries(template.parameters).filter(([name, s]) => !(name === 'theme' && (piece.params.theme ?? 'plain') === 'plain') && !('shared' in s && s.shared) && !(open && HALL_ONLY.includes(name)))
   const building = isBuilding(template)
   const control = ([name, spec]: [string, ParamSpec]) => (
     <ParamControl key={`${id}.${name}`} spec={spec} value={piece.params[name]} onChange={(v) => setParam(id, name, v)} />
@@ -264,8 +265,8 @@ function ProjectSettings() {
     <ParamControl key={name} spec={spec} value={first!.params[name]} onChange={(v) => setShared(name, Number(v))} />
   )
   const styled = design.modules.filter((m) => 'theme' in (of(m.template_id)?.parameters ?? {}))
-  const styles = new Set(styled.map((m) => String(shapeOf(m)?.params.theme)))
-  const theme = styled.length ? of(styled[0].template_id)!.parameters.theme : null
+  const styles = new Set(styled.map((m) => String(m.params.theme ?? 'plain')))
+  const theme = [...styles].some((s) => s !== 'plain') ? of(styled[0].template_id)!.parameters.theme : null
   const vehicle = (name: keyof typeof design.vehicle, spec: NumberSpec) => (
     <NumberControl
       spec={spec}

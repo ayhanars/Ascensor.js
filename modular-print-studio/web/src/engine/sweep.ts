@@ -2,7 +2,7 @@
 
 import { fromMesh, K, type Solid, type Vec2 } from './kernel'
 
-const CHORD_TOLERANCE = 0.04
+export const CHORD_TOLERANCE = 0.04
 const PROFILE_STEP = 3
 
 export interface Frame {

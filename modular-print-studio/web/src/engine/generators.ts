@@ -2,10 +2,10 @@
 // the shared fixture checks that both give the same shapes and messages.
 
 import { ApiError } from '../errors'
-import { cube, extrude, outline, union, type Solid, type Vec2 } from './kernel'
+import { cube, extrude, flat, outline, union, type Solid, type Vec2 } from './kernel'
 import type { Structure } from './garage'
 import { MCS } from './mcs'
-import { Path, sweep, type Section } from './sweep'
+import { CHORD_TOLERANCE, Path, sweep, type Section } from './sweep'
 
 export const BASE = MCS.baseThickness
 export const OVERCUT = 1
@@ -66,6 +66,9 @@ export interface Module {
   ridge?: number
   halfAt?: (s: number) => number
   void?: () => Solid
+  // Cuts for a piece that isn't one path: a plane (normal x, y, offset), and the road joints on it (x, y, heading).
+  slices?: [plane: [number, number, number], joints: [number, number, number][]][]
+  hub?: Vec2
 }
 
 /** Same form as Python's "%g" for the sizes used in messages. */
@@ -175,6 +178,55 @@ function curve(p: P): Module {
   if (!lean) return twoEnded(new Path([[length, 1 / r]], level(deck(p))), p, { info: { radius: r } })
   const bank = (s: number) => Math.atan(Math.tan(lean) * smoothstep((Math.min(s, length - s) - FLAT_END) / Math.max(1, (length - 2 * FLAT_END) * 0.35)))
   return twoEnded(new Path([[length, 1 / r]], level(deck(p)), bank, false), p, { info: { radius: r } })
+}
+/** A curve that rises on its way; see generators.py. */
+function climbingCurve(p: P): Module {
+  checkCurve(p, p.angle)
+  const r = p.radius
+  const z0 = deck(p)
+  const length = r * p.angle * RAD
+  const run = length - 2 * FLAT_END
+  if (run <= 0 || (1.5 * p.height) / run > Math.tan(25 * RAD)) throw new ApiError('This curve climbs too steeply. Lower the climb, or increase the angle or radius.', 'height')
+  const side = (p as unknown as { direction: string }).direction === 'left' ? 1 : -1
+  const path = new Path([[length, side / r]], (s) => z0 + p.height * smoothstep((s - FLAT_END) / run), undefined, false)
+  return twoEnded(path, p, { info: { radius: r, crest_radius: run ** 2 / (6 * p.height) } })
+}
+
+const WALL_TOP = 75 * RAD
+const WALL_STEPS = 12
+/** A curve whose outer half rolls up into a wall; see generators.py. */
+function wallCurve(p: P): Module {
+  checkCurve(p, p.angle)
+  const r = p.radius
+  const half = p.width / 2
+  const t = p.wall_thickness
+  const wall = p.wall_height
+  const length = r * p.angle * RAD
+  const ease = Math.max(1, (length - 2 * FLAT_END) * 0.35)
+  const reach = Math.max(half, (p.rise * Math.sin(WALL_TOP)) / (1 - Math.cos(WALL_TOP)))
+  const path = new Path([[length, 1 / r]], level(deck(p)), undefined, false)
+  const arc = (f: Parameters<Section>[0]): Vec2[] => {
+    const turned = Math.atan2(Math.sin(f.heading), Math.cos(f.heading)) * r
+    const s = turned >= -OVERCUT - 1 ? turned : turned + 2 * Math.PI * r
+    const up = smoothstep((Math.min(s, length - s) - FLAT_END) / ease)
+    const wide = half + (reach - half) * up
+    const high = p.rise * up
+    return Array.from({ length: WALL_STEPS + 1 }, (_, i) => {
+      const a = (WALL_TOP * i) / WALL_STEPS
+      return [(-wide * Math.sin(a)) / Math.sin(WALL_TOP), f.z + (high * (1 - Math.cos(a))) / (1 - Math.cos(WALL_TOP))]
+    })
+  }
+  const outer: Section = (f) => {
+    const [u, z] = arc(f).at(-1)!
+    return [[u - t, 0], [half + t, 0], [half + t, f.z + wall], [half, f.z + wall], [u, z + wall], [u - t, z + wall]] // prettier-ignore
+  }
+  const channel: Section = (f) => {
+    const surface = arc(f).reverse()
+    const [u, z] = surface[0]
+    return [...surface, [half, f.z], [half, f.z + wall + OVERCUT], [u, z + wall + OVERCUT]]
+  }
+  const body = (s0: number, s1: number) => sweep(path, outer, s0, s1, reach + t).subtract(sweep(path, channel, s0 - OVERCUT, s1 + OVERCUT, reach + t))
+  return twoEnded(path, p, { body, info: { radius: r } })
 }
 function sCurve(p: P): Module {
   checkCurve(p, p.angle)
@@ -338,12 +390,69 @@ function crossroad(p: P): Module {
   return branched(p, [[path, [0, 0, 0]], [path, [half, -half, 90]]], [port('a', 0, 0, 180), port('b', length, 0, 0), port('left', half, half, 90), port('right', half, -half, 270)], {}) // prettier-ignore
 }
 
+const STEM = 10
+/** A curved stretch of road, as an outline. */
+function sector(x: number, y: number, r: number, half: number, a0: number, a1: number): Vec2[] {
+  const n = Math.ceil((a1 - a0) / (2 * Math.acos(1 - CHORD_TOLERANCE / (r + half))))
+  const edge = (q: number) => Array.from({ length: n + 1 }, (_, i): Vec2 => [x + q * Math.cos(a0 + ((a1 - a0) * i) / n), y + q * Math.sin(a0 + ((a1 - a0) * i) / n)])
+  return [...edge(r + half), ...edge(r - half).reverse()]
+}
+function disc(r: number) {
+  const n = 4 * Math.ceil(Math.PI / Math.acos(1 - CHORD_TOLERANCE / r) / 4)
+  return flat([Array.from({ length: n }, (_, i): Vec2 => [r * Math.cos((2 * Math.PI * i) / n), r * Math.sin((2 * Math.PI * i) / n)])])
+}
+
+/** A round road with ends (name, degrees) that curve into it both ways; see generators.py. */
+function ring(p: P, ends: [string, number][], closed: boolean): Module {
+  const r = p.radius
+  const half = p.width / 2
+  const t = p.wall_thickness
+  const z = deck(p)
+  const smallest = Math.ceil(half + t + 5)
+  if (r < smallest) throw new ApiError(`A ${g(p.width)} mm wide track needs a curve radius of at least ${smallest} mm.`, 'radius')
+  const turn = Math.max(half + t + 6, (r * 2) / 3)
+  const far = Math.sqrt((r + turn) ** 2 - turn ** 2)
+  const size = far + STEM
+  const meet = Math.asin(turn / (r + turn))
+  const body = () => {
+    const roads = ends.flatMap(([, angle]) => {
+      const [c, s] = [Math.cos(angle * RAD), Math.sin(angle * RAD)]
+      const shapes: Vec2[][] = [
+        [[far - 1, -half], [size + 3, -half], [size + 3, half], [far - 1, half]], // prettier-ignore
+        sector(far, turn, turn, half, Math.PI + meet, Math.PI * 1.5),
+        sector(far, -turn, turn, half, Math.PI / 2, Math.PI - meet),
+      ]
+      if (!closed) shapes.push(sector(0, 0, r, half, meet, 2 * Math.PI - meet))
+      return shapes.map((q) => q.map(([x, y]): Vec2 => [x * c - y * s, x * s + y * c]))
+    })
+    let road = flat(roads)
+    if (closed) road = road.add(disc(r + half)).subtract(disc(r - half))
+    // No slivers of wall between roads that run close together.
+    road = road.offset(1.5, 'Round', 2, 48).offset(-1.5, 'Round', 2, 48)
+    const ground = road.offset(t, 'Round', 2, 48).intersect(outline([[-size, -size], [size, -size], [size, size], [-size, size]])) // prettier-ignore
+    return extrude(ground, z + p.wall_height).subtract(extrude(road, p.wall_height + OVERCUT).translate([0, 0, z])).translate([size, 0, 0])
+  }
+  const ports = ends.map(([id, a]): EnginePort => ({ id, direction: 'both', x: size + size * Math.cos(a * RAD), y: size * Math.sin(a * RAD), rotation: a, elevation: p.elevation, type: 'track' }))
+  const slices: NonNullable<Module['slices']> = closed
+    ? [45, 135].map((a) => {
+        const [c, s] = [Math.cos(a * RAD), Math.sin(a * RAD)]
+        return [[-s, c, -s * size], [[size + r * c, r * s, a + 90], [size - r * c, -r * s, a + 270]]] // prettier-ignore
+      })
+    : [[[1, 0, size], [[size, r, 0], [size, -r, 0]]]] // prettier-ignore
+  return { params: p, ports, length: 2 * size, body, split: 'nowhere', info: { radius: Math.min(r, turn) }, slices, hub: [size, 0] }
+}
+const ENDS: [string, number][] = [['a', 180], ['b', 0], ['left', 90], ['right', 270]] // prettier-ignore
+
 export const GENERATORS: Record<string, (p: P) => Module> = {
   straight,
   width_change: widthChange,
   adjustable,
   curve,
   s_curve: sCurve,
+  climbing_curve: climbingCurve,
+  wall_curve: wallCurve,
+  roundabout: (p) => ring(p, ENDS.slice(0, p.exits), true),
+  turnaround: (p) => ring(p, ENDS.slice(0, 1), false),
   chicane,
   ramp,
   jump,

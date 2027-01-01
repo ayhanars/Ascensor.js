@@ -38,6 +38,7 @@ export interface Template {
   version: string
   group: string
   description: string
+  hidden?: boolean // not offered, but still opens in projects that have it
   generator: string
   parameters: Record<string, ParamSpec>
 }

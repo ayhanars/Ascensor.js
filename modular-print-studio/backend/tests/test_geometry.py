@@ -94,7 +94,7 @@ def test_split_loses_and_adds_no_material(t):
         top = mcs.CURRENT.base_thickness + port.elevation
         total += (whole ^ mcs.slot(port.x, port.y, port.rotation, 0.18, top)).volume()
         total -= mcs.hook(port.x, port.y, port.rotation, 0, top).volume() - (whole ^ mcs.hook(port.x, port.y, port.rotation, 0, top)).volume()
-    inside = len(pieces) - 1 if not module.parts else 0
+    inside = sum(len(p.joints) for p in pieces)
     # Around 45 mm of gap per hook, 0.18 mm wide, as high as the road is there.
     gap = 2 * inside * 55 * 0.18 * (whole.bounding_box()[5])
     assert whole.volume() - gap - 2 <= total <= whole.volume() + 2

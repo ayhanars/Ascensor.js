@@ -15,7 +15,7 @@ import manifold3d as m3
 
 from .errors import ParameterError
 from .mcs import CURRENT as MCS
-from .sweep import Frame, Path, sweep
+from .sweep import CHORD_TOLERANCE, Frame, Path, sweep
 
 BASE = MCS.base_thickness
 OVERCUT = 1.0
@@ -68,6 +68,9 @@ class Module:
     ridge: float | None = None  # height of a roof over the road
     half_at: Callable[[float], float] | None = None  # half the width of the road, if it changes
     void: Callable[[], m3.Manifold] | None = None  # openings through the whole piece
+    # Cuts for a piece that isn't one path: a plane (normal x, y, offset), and the road joints on it (x, y, heading in degrees).
+    slices: list[tuple[tuple[float, float, float], list[tuple[float, float, float]]]] = field(default_factory=list)
+    hub: tuple[float, float] = (0.0, 0.0)  # parts that are equal when turned around here print as copies
 
 
 # ---------------------------------------------------------------- sections
@@ -229,6 +232,60 @@ def curve(p: dict) -> Module:
 
     path = Path([(length, 1 / r)], level(deck(p)), bank, flat=False)
     return two_ended(path, p, info={"radius": r})
+
+
+def climbing_curve(p: dict) -> Module:
+    """A curve that rises on its way. Turned around, it goes down the other way."""
+    check_curve(p, p["angle"])
+    r, h, z0 = p["radius"], p["height"], deck(p)
+    length = r * math.radians(p["angle"])
+    run = length - 2 * FLAT_END
+    # No steeper than 25 degrees half way.
+    if run <= 0 or 1.5 * h / run > math.tan(math.radians(25)):
+        raise ParameterError("height", "This curve climbs too steeply. Lower the climb, or increase the angle or radius.")
+    side = 1 if p["direction"] == "left" else -1
+    path = Path([(length, side / r)], lambda s: z0 + h * smoothstep((s - FLAT_END) / run), flat=False)
+    return two_ended(path, p, info={"radius": r, "crest_radius": run**2 / (6 * h)})
+
+
+WALL_TOP = math.radians(75)  # how steep a wall curve gets
+WALL_STEPS = 12
+
+
+def wall_curve(p: dict) -> Module:
+    """A curve whose outer half rolls up into a wall, for cars to ride on.
+
+    The profile is an arc that starts level in the middle of the road and ends at 75
+    degrees. It grows out of the flat road, and back into it, near both ends.
+    """
+    check_curve(p, p["angle"])
+    r, half, t, wall = p["radius"], p["width"] / 2, p["wall_thickness"], p["wall_height"]
+    length = r * math.radians(p["angle"])
+    ease = max(1.0, (length - 2 * FLAT_END) * 0.35)
+    reach = max(half, p["rise"] * math.sin(WALL_TOP) / (1 - math.cos(WALL_TOP)))
+    path = Path([(length, 1 / r)], level(deck(p)), flat=False)
+
+    def arc(f: Frame) -> list[tuple[float, float]]:
+        """The road surface from its middle to its outer edge."""
+        s = math.atan2(math.sin(f.heading), math.cos(f.heading)) * r
+        s = s if s >= -OVERCUT - 1 else s + 2 * math.pi * r
+        up = smoothstep((min(s, length - s) - FLAT_END) / ease)
+        wide, high = half + (reach - half) * up, p["rise"] * up
+        angles = [WALL_TOP * i / WALL_STEPS for i in range(WALL_STEPS + 1)]
+        return [(-wide * math.sin(a) / math.sin(WALL_TOP), f.z + high * (1 - math.cos(a)) / (1 - math.cos(WALL_TOP))) for a in angles]
+
+    def outer(f: Frame):
+        u, z = arc(f)[-1]
+        return [(u - t, 0), (half + t, 0), (half + t, f.z + wall), (half, f.z + wall), (u, z + wall), (u - t, z + wall)]
+
+    def channel(f: Frame):
+        surface = arc(f)
+        u, z = surface[-1]
+        return [*surface[::-1], (half, f.z), (half, f.z + wall + OVERCUT), (u, z + wall + OVERCUT)]
+
+    widest = reach + t
+    body = lambda s0, s1: sweep(path, outer, s0, s1, widest) - sweep(path, channel, s0 - OVERCUT, s1 + OVERCUT, widest)
+    return two_ended(path, p, body, info={"radius": r})
 
 
 def s_curve(p: dict) -> Module:
@@ -436,6 +493,77 @@ def crossroad(p: dict) -> Module:
     return _branched(p, [(path, (0, 0, 0)), (path, (length / 2, -length / 2, 90))], ports, {})
 
 
+STEM = 10.0  # straight road at every end of a roundabout
+
+
+def _sector(x: float, y: float, r: float, half: float, a0: float, a1: float) -> list[tuple[float, float]]:
+    """A curved stretch of road, as an outline."""
+    n = math.ceil((a1 - a0) / (2 * math.acos(1 - CHORD_TOLERANCE / (r + half))))
+    edge = lambda q: [(x + q * math.cos(a0 + (a1 - a0) * i / n), y + q * math.sin(a0 + (a1 - a0) * i / n)) for i in range(n + 1)]
+    return [*edge(r + half), *edge(r - half)[::-1]]
+
+
+def _disc(r: float) -> m3.CrossSection:
+    n = 4 * math.ceil(math.pi / math.acos(1 - CHORD_TOLERANCE / r) / 4)  # the same in every quarter
+    return m3.CrossSection([[(r * math.cos(2 * math.pi * i / n), r * math.sin(2 * math.pi * i / n)) for i in range(n)]])
+
+
+def _ring(p: dict, ends: list[tuple[str, int]], closed: bool) -> Module:
+    """A round road with ends (name, degrees) that curve into it both ways.
+
+    Level, so it is drawn from above: first the roads, then the walls around them.
+    `closed` is a full circle. Otherwise the part that faces the only end is left
+    out, so that cars go round once and leave.
+    """
+    r, half, t, z = p["radius"], p["width"] / 2, p["wall_thickness"], deck(p)
+    smallest = math.ceil(half + t + 5)
+    if r < smallest:
+        raise ParameterError("radius", f"A {p['width']:g} mm wide track needs a curve radius of at least {smallest} mm.")
+    turn = max(half + t + 6, r * 2 / 3)  # radius of the curves at the ends
+    far = math.sqrt((r + turn) ** 2 - turn**2)
+    size, meet = far + STEM, math.asin(turn / (r + turn))
+
+    def body(*_) -> m3.Manifold:
+        roads = []
+        for _, angle in ends:
+            a = math.radians(angle)
+            put = lambda q: [(x * math.cos(a) - y * math.sin(a), x * math.sin(a) + y * math.cos(a)) for x, y in q]
+            roads.append(put([(far - 1, -half), (size + 3, -half), (size + 3, half), (far - 1, half)]))
+            roads.append(put(_sector(far, turn, turn, half, math.pi + meet, math.pi * 1.5)))
+            roads.append(put(_sector(far, -turn, turn, half, math.pi / 2, math.pi - meet)))
+            if not closed:
+                roads.append(put(_sector(0, 0, r, half, meet, 2 * math.pi - meet)))
+        area = lambda q: sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(q, [*q[1:], q[0]]))
+        road = m3.CrossSection([q if area(q) > 0 else q[::-1] for q in roads])
+        if closed:
+            road = road + _disc(r + half) - _disc(r - half)
+        # No slivers of wall between roads that run close together.
+        grow = lambda c, d: c.offset(d, m3.JoinType.Round, 2, 48)
+        road = grow(grow(road, 1.5), -1.5)
+        ground = grow(road, t) ^ m3.CrossSection([[(-size, -size), (size, -size), (size, size), (-size, size)]])
+        solid = m3.Manifold.extrude(ground, z + p["wall_height"])
+        return (solid - m3.Manifold.extrude(road, p["wall_height"] + OVERCUT).translate((0, 0, z))).translate((size, 0, 0))
+
+    ports = [Port(id, "both", size + size * math.cos(math.radians(a)), size * math.sin(math.radians(a)), a, p["elevation"]) for id, a in ends]
+    if closed:
+        slices = []
+        for a in (45, 135):
+            c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+            slices.append(((-s, c, -s * size), [(size + r * c, r * s, a + 90), (size - r * c, -r * s, a + 270)]))
+    else:
+        slices = [((1, 0, size), [(size, r, 0), (size, -r, 0)])]
+    return Module(p, ports, 2 * size, body, split="nowhere", info={"radius": min(r, turn)}, slices=slices, hub=(size, 0))
+
+
+def roundabout(p: dict) -> Module:
+    ends = [("a", 180), ("b", 0), ("left", 90), ("right", 270)]
+    return _ring(p, ends[: int(p["exits"])], True)
+
+
+def turnaround(p: dict) -> Module:
+    return _ring(p, [("a", 180)], False)
+
+
 GENERATORS: dict[str, Callable[[dict], Module]] = {
     "straight": straight,
     "width_change": width_change,
@@ -454,4 +582,8 @@ GENERATORS: dict[str, Callable[[dict], Module]] = {
     "splitter": lambda p: splitter({**p, "_merge": False}),
     "merge": lambda p: splitter({**p, "_merge": True}),
     "crossroad": crossroad,
+    "climbing_curve": climbing_curve,
+    "wall_curve": wall_curve,
+    "roundabout": roundabout,
+    "turnaround": turnaround,
 }
