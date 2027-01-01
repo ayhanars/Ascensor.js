@@ -49,7 +49,7 @@ designer.
 | Area | State |
 | --- | --- |
 | Proof of concept (section 25) | Software done. **Physical printing and assembly not done.** |
-| Track Builder | 20 modules: TR01-TR15, TR17-TR20 and Crossroad (TR21), two joint helpers (TR22, TR23) and six drive-through buildings (TR30-TR35). |
+| Track Builder | 21 modules: TR01-TR15, TR17-TR20 and Crossroad (TR21), two joint helpers (TR22, TR23), the Big Gate (TR24) and six drive-through buildings (TR30-TR35). |
 | TR16 Loop | Not built. It can't print flat without supports, so it needs its own multi-part design. |
 | Splitting for the print bed | Done for everything except Splitter, Merge and Crossroad, which must fit whole. |
 | Export | STL, 3MF, PDF guide and JSON in one ZIP, each STL re-read and checked before download. |
@@ -60,6 +60,7 @@ designer.
 | Builders | Track, Garage and Tower are separate builders: each project belongs to one and shows only its pieces. Older mixed projects still open. |
 | Joints | Show joints makes the pieces see-through and draws every hook and key in place. Track joints are part of the pieces: no keys, no glue. Width Change joins tracks of different widths. Adjustable Straight slides 15 mm either way, and sets its own length when added to a gap that is straight ahead. |
 | Drive-through buildings | Gas Station, Car Wash, Drive-Through Diner, Repair Shop, Fire Station and Toll Gate are starting points of one generator (`roadhouse.py`): hall or canopy, one or two lanes, side roads, equipment, roof, windows, floors, a figure on top, relief decoration, sizes and a name. Every lane and side road is a normal track end. Base, walls and roof or canopy print apart and drop together. |
+| Road styles | City, Race and Dragon, for one piece or the whole track. Every track piece has them: lines and shapes 0.4 mm deep in the road, and trim on and outside the walls. The Big Gate adds a dragon's mouth, a start arch or a skyline to drive through; its face prints lying down and drops into the base. Colours are only on screen: each part is one body, so paint it or change filament. |
 | Joints, still missing | Garages with different compartment sizes, tracks to garages or stacked towers, and an adapter to other brands' track. |
 | Scale car | A blueprint of the user's car, at the size under "Your cars". Drawn only, never exported. |
 | Smart Garage, still missing | Sliding and hinged doors, drawers, printed text labels. |
@@ -103,6 +104,9 @@ template JSON + settings -> generator -> path + section -> sweep -> solid
   Each part stands on pegs of the same part one turn lower, so taller means more copies.
 - `backend/studio/roadhouse.py`: the drive-through buildings. Their lettering, figures and
   decorations are drawn in `art.json`, which both engines read.
+- `backend/studio/themes.py`: the road styles, added to any finished track piece. They are
+  placed by distance along the road, so the parts of a split piece match up.
+- `backend/studio/gate.py`: the Big Gate, a layered relief on a straight piece of road.
 - `web/src/Car.tsx`: the blueprint car and where it stands.
 - `backend/studio/design.py`: splitting, connections, overlaps, car and printer checks.
   Oversized modules are rebuilt as shorter pieces with real connectors, not sliced.

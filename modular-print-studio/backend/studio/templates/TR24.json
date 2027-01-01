@@ -1,0 +1,86 @@
+{
+  "model_id": "TR24",
+  "name": "Big Gate",
+  "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M8 34V16L3 8L12 11L20 5L28 11L37 8L32 16V34H26V22L23 26L20 22L17 26L14 22V34Z",
+    "filled": true
+  },
+  "version": "1.0",
+  "group": "Structures",
+  "description": "Drive through a dragon's mouth, a race start arch or a city skyline.",
+  "generator": "gate",
+  "connection_standard": "MCS-3",
+  "parameters": {
+    "gate": {
+      "type": "choice",
+      "label": "Gate",
+      "default": "dragon",
+      "options": [
+        "dragon",
+        "race",
+        "city"
+      ]
+    },
+    "theme": {
+      "type": "choice",
+      "label": "Road style",
+      "default": "plain",
+      "options": [
+        "plain",
+        "city",
+        "race",
+        "dragon"
+      ]
+    },
+    "length": {
+      "type": "number",
+      "label": "Length",
+      "default": 90,
+      "min": 60,
+      "max": 200,
+      "step": 5,
+      "unit": "mm"
+    },
+    "width": {
+      "type": "number",
+      "label": "Track width",
+      "default": 60,
+      "min": 40,
+      "max": 120,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_height": {
+      "type": "number",
+      "label": "Side wall height",
+      "default": 8,
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_thickness": {
+      "type": "number",
+      "label": "Side wall thickness",
+      "default": 2.4,
+      "min": 1.2,
+      "max": 5,
+      "step": 0.2,
+      "unit": "mm",
+      "shared": true,
+      "advanced": true
+    }
+  },
+  "connections": {
+    "a": "standard_track",
+    "b": "standard_track"
+  },
+  "export_formats": [
+    "stl",
+    "3mf"
+  ]
+}

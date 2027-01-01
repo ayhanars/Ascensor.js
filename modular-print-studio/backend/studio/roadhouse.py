@@ -177,6 +177,11 @@ def _letters(text: str, room: float) -> tuple[m3.CrossSection, float]:
     unit = min(UNIT_MAX, room / (6 * len(text)))
     if unit < UNIT_MIN:
         raise ParameterError("sign", f"This sign has room for {math.floor(room / UNIT_MIN / 6)} letters. Use a shorter name or a longer building.")
+    return _flat(_strokes(text, unit)), 6 * len(text) * unit
+
+
+def _strokes(text: str, unit: float) -> list[Points]:
+    """Every stroke of some words around the origin. Capitals are 6 units high."""
     strokes, r = [], 0.65 * unit
     for i, c in enumerate(text):
         for line in ART["font"][c]:
@@ -185,7 +190,7 @@ def _letters(text: str, room: float) -> tuple[m3.CrossSection, float]:
                 a = math.atan2(by - ay, bx - ax)
                 cap = lambda x, y, turn: [(x + r * math.cos(a + turn + math.pi * k / 6), y + r * math.sin(a + turn + math.pi * k / 6)) for k in range(7)]
                 strokes.append(cap(bx, by, -math.pi / 2) + cap(ax, ay, math.pi / 2))
-    return _flat(strokes), 6 * len(text) * unit
+    return strokes
 
 
 def _topper(name: str, size: float) -> list[tuple[str, m3.Manifold]]:
@@ -475,4 +480,4 @@ def roadhouse(p: dict) -> Module:
 
     # A round shoulder takes a little of the door's corner.
     info = {"tunnel_side": shoulder - 2, "tunnel_height": clear} if hall else {"canopy_height": clear}
-    return Module(p, ports, length, lambda *_: _union([i.solid for i in parts(NOMINAL_GAP)]), "nowhere", info=info, parts=parts, preview=preview)
+    return Module(p, ports, length, lambda *_: _union([i.solid for i in parts(NOMINAL_GAP)]), "nowhere", info=info, parts=parts, preview=preview, one_base=True)

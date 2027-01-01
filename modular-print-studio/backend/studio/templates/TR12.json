@@ -13,6 +13,17 @@
   "generator": "hill",
   "connection_standard": "MCS-3",
   "parameters": {
+    "theme": {
+      "type": "choice",
+      "label": "Road style",
+      "default": "plain",
+      "options": [
+        "plain",
+        "city",
+        "race",
+        "dragon"
+      ]
+    },
     "height": {
       "type": "number",
       "label": "Hill height",

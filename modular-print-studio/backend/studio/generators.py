@@ -59,6 +59,15 @@ class Module:
     parts: Callable[[float], list[Item]] | None = None  # for a given fit; None if it's a single body
     preview: Callable[[], list[tuple[str, m3.Manifold]]] | None = None  # coloured bodies, to show on screen; the first has the joints
     joined: bool = False  # parts() already has the joints, and only the built-in ones
+    one_base: bool = False  # all ends are on the first part
+    # For the road styles (themes.py):
+    roads: list[tuple[Path, tuple[float, float, float]]] | None = None  # each with (x, y, rotation), if not just `path`
+    zones: list[tuple[float, float, int]] | None = None  # stretches where things may stand on the walls, and on which part
+    busy: tuple[float, float] | None = None  # stretch that has its own marks on the road
+    eave: float | None = None  # height of the outer walls, if not wall_height
+    ridge: float | None = None  # height of a roof over the road
+    half_at: Callable[[float], float] | None = None  # half the width of the road, if it changes
+    void: Callable[[], m3.Manifold] | None = None  # openings through the whole piece
 
 
 # ---------------------------------------------------------------- sections
@@ -165,7 +174,8 @@ def width_change(p: dict) -> Module:
         sections[name] = lambda f, make=make: make({**p, "width": 2 * (a + (b - a) * smoothstep(f.x / length))})(f)
     path = Path([(length, 0)], level(deck(p)), flat=False)
     ports = [replace(port_at(path, 0, "a", "in"), width=2 * a), replace(port_at(path, length, "b", "out"), width=2 * b)]
-    return Module(p, ports, length, track_body(path, p, sections["outer"], sections["channel"]), path=path, info={"narrowest": 2 * min(a, b)})
+    return Module(p, ports, length, track_body(path, p, sections["outer"], sections["channel"]), path=path, info={"narrowest": 2 * min(a, b)},
+                  half_at=lambda s: a + (b - a) * smoothstep(s / length))  # fmt: skip
 
 
 TRAVEL = 15.0  # how far the adjustable straight slides either way
@@ -203,7 +213,7 @@ def adjustable(p: dict) -> Module:
 
     whole = lambda *_: m3.Manifold.batch_boolean(halves(), m3.OpType.Add)
     parts = lambda _: [Item(f" (part {i} of 2)", "", solid) for i, solid in enumerate(halves(), 1)]
-    return two_ended(path, p, whole, split="nowhere", parts=parts)
+    return two_ended(path, p, whole, split="nowhere", parts=parts, zones=[(0, root, 0), (length - root, length, 1)])
 
 
 def curve(p: dict) -> Module:
@@ -314,7 +324,7 @@ def tunnel(p: dict) -> Module:
                 (-TUNNEL_FLAT, f.z + p["height"]), (-half, f.z + side)]  # fmt: skip
 
     path = Path([(p["length"], 0)], level(deck(p)))
-    return two_ended(path, p, track_body(path, p, outer, channel), info={"tunnel_side": side, "tunnel_height": p["height"]})
+    return two_ended(path, p, track_body(path, p, outer, channel), info={"tunnel_side": side, "tunnel_height": p["height"]}, eave=side + slant * t, ridge=p["height"] + t)
 
 
 ARCH_ROOF = 5.0
@@ -337,7 +347,7 @@ def bridge(p: dict) -> Module:
 
     abutment = (length - count * opening - (count - 1) * pier) / 2
     starts = [abutment + i * (opening + pier) for i in range(count)]
-    depth = p["width"] + 2 * p["wall_thickness"] + 2 * OVERCUT
+    depth = p["width"] + 2 * p["wall_thickness"] + 8  # also through what stands out from the walls
     top = z - ARCH_ROOF
     arches = []
     for x in starts:
@@ -352,7 +362,7 @@ def bridge(p: dict) -> Module:
     deck_body = track_body(path, q)
     # Joints may only go through the middle of a pier.
     piers = [x - pier / 2 for x in starts[1:]]
-    return two_ended(path, q, lambda a, b: deck_body(a, b) - cutter, split=piers)
+    return two_ended(path, q, lambda a, b: deck_body(a, b) - cutter, split=piers, void=lambda: cutter)
 
 
 def finish_line(p: dict) -> Module:
@@ -376,25 +386,23 @@ def finish_line(p: dict) -> Module:
         [m3.Manifold.cube((sx, sy, groove + OVERCUT)).translate((x, y, z - groove)) for x, y, sx, sy in cells],
         m3.OpType.Add,
     )
-    return two_ended(path, p, lambda a, b: plain(a, b) - cutter)
+    reach = 7 if p["decoration"] == "line" else 1.5 * size + 3
+    return two_ended(path, p, lambda a, b: plain(a, b) - cutter, busy=(mid - reach, mid + reach))
 
 
-def _branched(p: dict, branches: list[tuple[Path, Callable]], ports: list[Port], info: dict) -> Module:
+def _branched(p: dict, branches: list[tuple[Path, tuple[float, float, float]]], ports: list[Port], info: dict) -> Module:
     half = p["width"] / 2 + p["wall_thickness"]
     outer, channel = outer_section(p), channel_section(p)
 
     def body(_s0: float, _s1: float) -> m3.Manifold:
         solids, voids = [], []
-        for path, turn in branches:
+        for path, (x, y, angle) in branches:
+            turn = lambda m: m.rotate((0, 0, angle)).translate((x, y, 0))
             solids.append(turn(sweep(path, outer, 0, path.length, half)))
             voids.append(turn(sweep(path, channel, -OVERCUT, path.length + OVERCUT, half)))
         return m3.Manifold.batch_boolean(solids, m3.OpType.Add) - m3.Manifold.batch_boolean(voids, m3.OpType.Add)
 
-    return Module(p, ports, max(b[0].length for b in branches), body, split="nowhere", info=info)
-
-
-def _same(m: m3.Manifold) -> m3.Manifold:
-    return m
+    return Module(p, ports, max(b[0].length for b in branches), body, split="nowhere", info=info, roads=branches)
 
 
 def splitter(p: dict) -> Module:
@@ -413,7 +421,7 @@ def splitter(p: dict) -> Module:
         port_at(paths[0], paths[0].length, "left", "in" if merging else "out"),
         port_at(paths[1], paths[1].length, "right", "in" if merging else "out"),
     ]
-    return _branched(p, [(path, _same) for path in paths], ports, {"radius": r})
+    return _branched(p, [(path, (0, 0, 0)) for path in paths], ports, {"radius": r})
 
 
 def crossroad(p: dict) -> Module:
@@ -425,8 +433,7 @@ def crossroad(p: dict) -> Module:
     e = p["elevation"]
     ports = [Port("a", "both", 0, 0, 180, e), Port("b", "both", length, 0, 0, e),
              Port("left", "both", length / 2, length / 2, 90, e), Port("right", "both", length / 2, -length / 2, 270, e)]  # fmt: skip
-    turn = lambda m: m.rotate((0, 0, 90)).translate((length / 2, -length / 2, 0))
-    return _branched(p, [(path, _same), (path, turn)], ports, {})
+    return _branched(p, [(path, (0, 0, 0)), (path, (length / 2, -length / 2, 90))], ports, {})
 
 
 GENERATORS: dict[str, Callable[[dict], Module]] = {

@@ -135,7 +135,7 @@ def _hook_up(module: Module, whole: m3.Manifold, solids: list, cuts: list, clear
     hooks, slots = [[] for _ in solids], [[] for _ in solids]
     for p in module.ports:
         # Buildings have all their ends on the first part.
-        i = 0 if p.id == "a" or module.preview else last
+        i = 0 if p.id == "a" or module.one_base else last
         top = BASE + p.elevation
         hooks[i].append(mcs.hook(p.x, p.y, p.rotation, 0, top))
         slots[i].append(mcs.slot(p.x, p.y, p.rotation, clearance, top + 12))
@@ -155,7 +155,7 @@ def shown(module: Module, whole: m3.Manifold, standard: str = mcs.CURRENT.versio
     bodies = module.preview() if module.preview else [("", whole)]
     if mcs.STANDARDS[standard].built_in and not module.grid and not module.joined:
         name, first = bodies[0]
-        bodies[0] = (name, _hook_up(replace(module, preview=lambda: []), whole, [first], [], 0.2)[0])
+        bodies[0] = (name, _hook_up(module, whole, [first], [], 0.2)[0])
     return bodies
 
 
@@ -176,10 +176,18 @@ def split(template_id: str, version: str, params: tuple, bed: tuple, clearance: 
     items = module.parts(clearance) if module.parts else []
     for cuts in _cut_plans(module):
         edges = [0.0, *cuts, module.length]
-        solids = [module.body(a, b) for a, b in zip(edges, edges[1:])] if cuts else [i.solid for i in items] or [whole]
-        turns = [bed_rotation(i.flat or i.solid, bed) for i in items] or [bed_rotation(s, bed) for s in solids]
-        if any(t is None for t in turns):
+        solids, turns = [i.solid for i in items] or [whole], []
+        if cuts:
+            solids = (module.body(a, b) for a, b in zip(edges, edges[1:]))
+        built = []
+        for i, s in enumerate(solids):  # stops at the first part that doesn't fit
+            built.append(s)
+            turns.append(bed_rotation(items[i].flat or s if items else s, bed))
+            if turns[-1] is None:
+                break
+        if turns[-1] is None:
             continue
+        solids = built
         if std.built_in and not module.joined:
             solids = _hook_up(module, whole, solids, cuts, clearance)
             turns = [bed_rotation(i.flat or s, bed) for i, s in zip(items, solids)] or [bed_rotation(s, bed) for s in solids]

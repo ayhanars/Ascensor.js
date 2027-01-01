@@ -121,6 +121,7 @@ const TRACK_STEPS = [
   'Turn the joined pieces back over. Continue with the next piece.',
 ]
 const ADJUSTABLE_STEP = 'Adjustable straights: slide the two halves together first, then set the length to fit.'
+const GATE_STEP = 'Big gates: join the base to the road first, then lower the two tongues of the face into its feet.'
 const GRID_STEPS = [
   'Lay the parts face down, next to each other as in the front view, mirrored left to right.',
   'Press one key into every I-shaped pocket that crosses from one part to the next.',
@@ -157,7 +158,8 @@ const HOOK_DRAWING = (() => {
 
 function guide(name: string, r: Compiled, design: Design): string {
   const made = new Set(design.modules.map(generatorOf))
-  const slides = design.modules.some((m) => m.template_id === 'TR23')
+  const uses = (id: string) => design.modules.some((m) => m.template_id === id)
+  const first = [...(uses('TR23') ? [ADJUSTABLE_STEP] : []), ...(uses('TR24') ? [GATE_STEP] : [])]
   const garage = design.modules.some((m) => categoryOf(m) === 'garage')
   const hooked = builtIn(design.mcs_version)
   const keyed = garage || (r.joints.length > 0 && !hooked)
@@ -180,7 +182,7 @@ function guide(name: string, r: Compiled, design: Design): string {
 
   // Parts on top would hide what is under them. Low pieces first, so a bridge is drawn over what passes under it.
   const shapes = r.placed
-    .filter((p) => !p.front && !/_(cover|building|roof|canopy|leg|topper)$/.test(r.parts[p.part]?.name ?? ''))
+    .filter((p) => !p.front && !/_(cover|building|roof|canopy|leg|topper|face)$/.test(r.parts[p.part]?.name ?? ''))
     .map((p) => ({ part: p.part, polys: p.solid.project().toPolygons(), top: p.solid.boundingBox().max[2] }))
     .sort((a, b) => a.top - b.top)
   const pts = shapes.flatMap((s) => s.polys.flat())
@@ -214,11 +216,11 @@ function guide(name: string, r: Compiled, design: Design): string {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(name)} - assembly guide</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;color:#1c2430;background:#fff;max-width:800px;margin:32px auto;padding:0 16px}td,th{text-align:left;padding:6px 16px 6px 0}td b{display:inline-block;min-width:26px;text-align:center;border:1px solid #c9d0d9;border-radius:5px}svg{width:100%;max-height:90vh}path{stroke:#1c2430;vector-effect:non-scaling-stroke}circle{fill:#ff6b2c}text{text-anchor:middle;dominant-baseline:middle;font-weight:700}section{break-inside:avoid}</style>
 <h1>${esc(name)}</h1><section><h2>Parts to print</h2><p>Print every part flat, exactly as it loads.</p><table><tr><th>No.<th>Part<th>Copies<th>Size (mm)</tr>${rows}</table></section>
-${r.joints.length && hooked ? `<section><h2>How track pieces join</h2><p>Every end has one hook and one slot, so any end fits any other.</p>${howTo('Track', slides ? [ADJUSTABLE_STEP, ...HOOK_STEPS] : HOOK_STEPS)}${HOOK_DRAWING}<p>Seen from above, just before the right piece goes down.</p></section>` : ''}
+${r.joints.length && hooked ? `<section><h2>How track pieces join</h2><p>Every end has one hook and one slot, so any end fits any other.</p>${howTo('Track', [...first, ...HOOK_STEPS])}${HOOK_DRAWING}<p>Seen from above, just before the right piece goes down.</p></section>` : ''}
 ${made.has('road_tower') ? `<section><h2>How the road tower goes together</h2><p>Everything lifts off again.</p>${howTo('Road tower', ROAD_TOWER_STEPS)}</section>` : ''}
 ${made.has('parking_tower') ? `<section><h2>How towers stack</h2><p>Levels lift off again, so you can add more later.</p>${howTo('Towers', TOWER_STEPS)}</section>` : ''}
 ${made.has('roadhouse') ? `<section><h2>How buildings go together</h2><p>Cars drive in at one end and out at the other.</p>${howTo('Buildings', BUILDING_STEPS)}</section>` : ''}
-${keyed ? `<section><h2>How the keys go in</h2><p>The same connector key is used everywhere.</p>${r.joints.length && !hooked ? howTo('Track', slides ? [ADJUSTABLE_STEP, ...TRACK_STEPS] : TRACK_STEPS) : ''}${garage ? howTo('Garages', GRID_STEPS) : ''}<svg viewBox="-1 -1 122 68" style="max-width:420px"><rect width="60" height="66" fill="#ffd9a8" stroke="#1c2430" stroke-width=".4"/><rect x="60" width="60" height="66" fill="#b9e3ff" stroke="#1c2430" stroke-width=".4"/>${I(18, '#fff')}${I(48, '#ff6b2c')}<text x="92" y="18" style="font-size:4px;font-weight:400">Empty pocket</text><text x="92" y="48" style="font-size:4px;font-weight:400">Key pressed in</text></svg><p>Seen from below, or from behind for a garage.</p></section>` : ''}
+${keyed ? `<section><h2>How the keys go in</h2><p>The same connector key is used everywhere.</p>${r.joints.length && !hooked ? howTo('Track', [...first, ...TRACK_STEPS]) : ''}${garage ? howTo('Garages', GRID_STEPS) : ''}<svg viewBox="-1 -1 122 68" style="max-width:420px"><rect width="60" height="66" fill="#ffd9a8" stroke="#1c2430" stroke-width=".4"/><rect x="60" width="60" height="66" fill="#b9e3ff" stroke="#1c2430" stroke-width=".4"/>${I(18, '#fff')}${I(48, '#ff6b2c')}<text x="92" y="18" style="font-size:4px;font-weight:400">Empty pocket</text><text x="92" y="48" style="font-size:4px;font-weight:400">Key pressed in</text></svg><p>Seen from below, or from behind for a garage.</p></section>` : ''}
 ${walls.map((w) => `<section><h2>View from the front</h2><p>Numbers match the parts list. An orange dot marks a key at the back.</p>${w}</section>`).join('')}
 ${plan ? `<section><h2>Layout from above</h2><p>Numbers match the parts list. An orange dot marks a joint.</p>${plan}</section>` : ''}</html>`
 }

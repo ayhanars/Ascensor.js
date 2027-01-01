@@ -8,8 +8,10 @@ import { storageGrid, type Edge, type Side } from './garage'
 import { BASE, g, GENERATORS as TRACK, MIN_PIECE, pocketsFitCurve, type Module, type P } from './generators'
 import { box, keep, scoped, union, type Box, type Solid } from './kernel'
 import { builtIn, clearanceFor, hook, key, keyOffset, pockets, slot } from './mcs'
+import { gate } from './gate'
 import { roadTower } from './road-tower'
 import { roadhouse } from './roadhouse'
+import { themed } from './themes'
 import { parkingTower } from './tower'
 
 const RAD = Math.PI / 180
@@ -17,7 +19,9 @@ const files = import.meta.glob<Template>('../../../backend/studio/templates/[A-Z
 // There is one version of each template so far.
 export const TEMPLATES = Object.values(files).sort((a, b) => (a.model_id < b.model_id ? -1 : 1))
 // Every product family adds its geometry rules here.
-const GENERATORS: typeof TRACK = { ...TRACK, storage_grid: storageGrid, parking_tower: parkingTower, roadhouse, road_tower: roadTower }
+const GENERATORS: typeof TRACK = {
+  ...Object.fromEntries(Object.entries({ ...TRACK, gate }).map(([k, make]) => [k, themed(make)])),
+  storage_grid: storageGrid, parking_tower: parkingTower, roadhouse, road_tower: roadTower }
 export const PRINTERS: Printer[] = printerFile.printers
 
 const findTemplate = (id: string, version: string) => TEMPLATES.find((t) => t.model_id === id && t.version === version)
@@ -131,7 +135,7 @@ function hookUp(module: Module, whole: Solid, solids: Solid[], cuts: number[], c
   const slots: Solid[][] = solids.map(() => [])
   for (const p of module.ports) {
     // Buildings have all their ends on the first part.
-    const i = p.id === 'a' || module.preview ? 0 : solids.length - 1
+    const i = p.id === 'a' || module.oneBase ? 0 : solids.length - 1
     const top = BASE + p.elevation
     hooks[i].push(hook(p.x, p.y, p.rotation, 0, top))
     slots[i].push(slot(p.x, p.y, p.rotation, clearance, top + 12))
@@ -154,7 +158,7 @@ export function shown({ module, whole }: Built, standard?: Design['mcs_version']
   const bodies = module.preview?.() ?? [['', whole] as [string, Solid]]
   if (!builtIn(standard) || module.grid || module.joined) return bodies
   const [[name, first], ...rest] = bodies
-  return [[name, hookUp({ ...module, preview: () => [] }, whole, [first], [], 0.2)[0]], ...rest]
+  return [[name, hookUp(module, whole, [first], [], 0.2)[0]], ...rest]
 }
 
 export function split(s: Source, bed: number[], clearance: number, standard?: Design['mcs_version']): Cut[] | null {
@@ -182,8 +186,16 @@ export function split(s: Source, bed: number[], clearance: number, standard?: De
     const items = module.parts?.(clearance)
     for (const plan of cutPlans(module)) {
       const edges = [0, ...plan, module.length]
-      let solids = plan.length ? edges.slice(1).map((b, i) => module.body(edges[i], b)) : (items?.map((i) => i.solid) ?? [whole])
-      let turns = solids.map((x, i) => bedRotation(items?.[i].flat ?? x, bed))
+      let solids: Solid[] = []
+      let turns: (number | null)[] = []
+      const count = plan.length ? edges.length - 1 : (items?.length ?? 1)
+      while (solids.length < count && !turns.includes(null)) {
+        // Stops at the first part that doesn't fit.
+        const i = solids.length
+        const solid = plan.length ? module.body(edges[i], edges[i + 1]) : (items?.[i].solid ?? whole)
+        solids.push(solid)
+        turns.push(bedRotation(items?.[i].flat ?? solid, bed))
+      }
       if (turns.includes(null)) continue
       if (builtIn(standard) && !module.joined) {
         solids = hookUp(module, whole, solids, plan, clearance)

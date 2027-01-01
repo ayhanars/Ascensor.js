@@ -41,7 +41,7 @@ export async function loadKernel(options?: { locateFile: () => string }): Promis
   kernel.setup()
   K = kernel
   // Every operation returns a new object that JavaScript can't collect.
-  const methods = ['translate', 'rotate', 'add', 'subtract', 'intersect', 'project', 'hull', 'simplify', 'decompose', 'trimByPlane'] as const
+  const methods = ['translate', 'rotate', 'add', 'subtract', 'intersect', 'project', 'hull', 'simplify', 'decompose', 'trimByPlane', 'offset'] as const
   for (const Class of [K.Manifold, K.CrossSection]) {
     const proto = Class.prototype as unknown as Record<string, (...a: unknown[]) => unknown>
     for (const name of methods) {

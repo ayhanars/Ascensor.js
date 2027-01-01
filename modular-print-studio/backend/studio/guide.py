@@ -80,6 +80,7 @@ TRACK_STEPS = [
     "Turn the joined pieces back over. Continue with the next piece.",
 ]
 ADJUSTABLE_STEP = "Adjustable straights: slide the two halves together first, then set the length to fit."
+GATE_STEP = "Big gates: join the base to the road first, then lower the two tongues of the face into its feet."
 GRID_STEPS = [
     "Lay the parts face down, next to each other as in the front view, mirrored left to right.",
     "Press one key into every I-shaped pocket that crosses from one part to the next.",
@@ -179,7 +180,7 @@ def _joint_page(c: canvas.Canvas, title: str, steps: list[str]) -> None:
     c.showPage()
 
 
-ON_TOP = ("_cover", "_building", "_roof", "_canopy", "_leg", "_topper")  # would hide what is under them
+ON_TOP = ("_cover", "_building", "_roof", "_canopy", "_leg", "_topper", "_face")  # would hide what is under them
 
 
 def _is_cover(p, result: Result) -> bool:
@@ -263,11 +264,12 @@ def assembly_guide(name: str, design: Design, result: Result) -> bytes:
     c.setTitle(f"{name} - assembly guide")
     _parts_page(c, name, result)
     if result.joints:
-        slides = any(m.template_id == "TR23" for m in design.modules)
+        used = {m.template_id for m in design.modules}
+        first = [step for id, step in (("TR23", ADJUSTABLE_STEP), ("TR24", GATE_STEP)) if id in used]
         if design.mcs_version == "MCS-3":
-            _hook_page(c, [ADJUSTABLE_STEP, *HOOK_STEPS] if slides else HOOK_STEPS)
+            _hook_page(c, [*first, *HOOK_STEPS])
         else:
-            _joint_page(c, "How track pieces join", [ADJUSTABLE_STEP, *TRACK_STEPS] if slides else TRACK_STEPS)
+            _joint_page(c, "How track pieces join", [*first, *TRACK_STEPS])
     kinds = {templates.get(m.template_id, m.template_version)["category"] for m in design.modules}
     made = {templates.get(m.template_id, m.template_version)["generator"] for m in design.modules}
     if "road_tower" in made:
