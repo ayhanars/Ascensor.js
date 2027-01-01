@@ -20,7 +20,14 @@ export interface ChoiceSpec {
   options: string[]
   advanced?: boolean
 }
-export type ParamSpec = NumberSpec | ChoiceSpec
+export interface TextSpec {
+  type: 'text'
+  label: string
+  default: string
+  max_length: number
+  advanced?: boolean
+}
+export type ParamSpec = NumberSpec | ChoiceSpec | TextSpec
 
 export interface Template {
   model_id: string

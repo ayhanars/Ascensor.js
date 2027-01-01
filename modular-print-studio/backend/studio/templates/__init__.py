@@ -8,14 +8,14 @@ from pathlib import Path
 import jsonschema
 
 from ..errors import ParameterError
-from .. import garage, generators, tower
+from .. import garage, generators, roadside, tower
 from ..generators import Module
 from ..mcs import STANDARDS
 
 HERE = Path(__file__).parent
 
 # Every product family adds its geometry rules here.
-GENERATORS = {**generators.GENERATORS, "storage_grid": garage.storage_grid, "parking_tower": tower.parking_tower}
+GENERATORS = {**generators.GENERATORS, "storage_grid": garage.storage_grid, "parking_tower": tower.parking_tower, "roadside": roadside.roadside}
 
 
 @lru_cache
@@ -58,6 +58,9 @@ def resolve(template: dict, given: dict) -> dict:
         if spec["type"] == "choice":
             if value not in spec["options"]:
                 raise ParameterError(name, f"{spec['label']} must be one of: {', '.join(spec['options'])}.")
+        elif spec["type"] == "text":
+            if not isinstance(value, str) or len(value) > spec["max_length"]:
+                raise ParameterError(name, f"{spec['label']} can have up to {spec['max_length']} letters.")
         else:
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise ParameterError(name, f"{spec['label']} must be a number.")

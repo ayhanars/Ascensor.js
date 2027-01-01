@@ -143,11 +143,18 @@ export const api: Api = {
     await engine()
     return scoped(() => {
       const { module, whole } = build({ template_id, template_version, params })
-      const mesh = whole.getMesh()
       const positions: number[] = []
-      for (let i = 0; i < mesh.numVert; i++) for (let k = 0; k < 3; k++) positions.push(mesh.vertProperties[i * mesh.numProp + k])
+      const indices: number[] = []
+      const tones: [string, number][] = []
+      for (const [tone, body] of module.preview?.() ?? [['', whole] as const]) {
+        const mesh = body.getMesh()
+        const start = positions.length / 3
+        for (let i = 0; i < mesh.numVert; i++) for (let k = 0; k < 3; k++) positions.push(mesh.vertProperties[i * mesh.numProp + k])
+        for (const i of mesh.triVerts) indices.push(start + i)
+        tones.push([tone, mesh.numVert])
+      }
       const template = TEMPLATES.find((t) => t.model_id === template_id)!
-      return { params: resolve(template, params), ports: module.ports, positions, indices: Array.from(mesh.triVerts) }
+      return { params: resolve(template, params), ports: module.ports, positions, indices, tones }
     })
   },
   async validate(design) {

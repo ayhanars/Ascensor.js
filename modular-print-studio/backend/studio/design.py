@@ -142,10 +142,11 @@ def split(template_id: str, version: str, params: tuple, bed: tuple, clearance: 
             for b in blocks
         ]  # fmt: skip
     std, width = mcs.STANDARDS[standard], module.params["width"]
+    items = module.parts(clearance) if module.parts else []
     for cuts in _cut_plans(module):
         edges = [0.0, *cuts, module.length]
-        solids = [module.body(a, b) for a, b in zip(edges, edges[1:])] if cuts else module.halves() if module.halves else [whole]
-        turns = [bed_rotation(s, bed) for s in solids]
+        solids = [module.body(a, b) for a, b in zip(edges, edges[1:])] if cuts else [i.solid for i in items] or [whole]
+        turns = [bed_rotation(i.flat or i.solid, bed) for i in items] or [bed_rotation(s, bed) for s in solids]
         if any(t is None for t in turns):
             continue
         faces = [(p.x, p.y, p.rotation + 180, p.width or width) for p in module.ports]
@@ -157,9 +158,13 @@ def split(template_id: str, version: str, params: tuple, bed: tuple, clearance: 
         out = []
         for i, (body, turn) in enumerate(zip(solids, turns)):
             solid = body - cutter
+            if items:
+                flat = items[i].flat or solid
+                out.append(Piece(solid, turn, flat, flat, items[i].note, items[i].role))
+                continue
             # Equal pieces of one module, and of different modules, are printed as copies.
             local, joint = solid, None
-            if module.path and not module.halves:
+            if module.path:
                 f = module.path.frame(edges[i])
                 joint = (f.x, f.y, math.degrees(f.heading)) if i else None
                 local = solid.translate((-f.x, -f.y, 0)).rotate((0, 0, -math.degrees(f.heading)))
@@ -341,6 +346,12 @@ def vehicle_issues(module: Module, v: Vehicle, name: str, id: str) -> list[Issue
     bend = info.get("dip_radius") or crest
     if bend and v.length**2 / (8 * bend) > GROUND_CLEARANCE + 6:
         warn("vehicle_nose", f"{name} bends up sharply, so car noses may touch the track.")
+    if "bay" in info:
+        need = (v.width + 4, v.height + 2, v.length + 2)
+        if any(n > room for n, room in zip(need, info["bay"])):
+            warn("vehicle_fit", f"Your cars won't fit inside {name}. It needs to be at least {need[0]:g} mm wide, {need[1]:g} mm high and {need[2]:g} mm deep inside.")
+    if info.get("canopy_height", math.inf) < v.height + 2:
+        warn("vehicle_fit", f"Your cars won't fit under the canopy of {name}. Raise its floor height.")
     if "tunnel_height" in info:
         half = p["width"] / 2
         at_edge = min(info["tunnel_height"], info["tunnel_side"] + half - v.width / 2)
@@ -462,7 +473,7 @@ def compile_design(design: Design) -> Result:
             issues.append(Issue("error", "too_big", text, [inst.id]))
             continue
         bodies = sum(not p.role for p in pieces)
-        if bodies > 1 and not module.halves and not (module.grid and module.grid.by_design):
+        if bodies > 1 and not module.parts and not (module.grid and module.grid.by_design):
             issues.append(Issue("warning", "split", f"{name} is larger than your print bed, so it will print in {bodies} connecting parts.", [inst.id]))
 
         for piece in pieces:

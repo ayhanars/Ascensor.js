@@ -35,6 +35,16 @@ class Port:
 
 
 @dataclass(frozen=True)
+class Item:
+    """One part of a module that always prints as several."""
+
+    note: str  # added to the module's name
+    role: str  # "" for the main parts
+    solid: m3.Manifold  # as assembled
+    flat: m3.Manifold | None = None  # as printed, if that differs
+
+
+@dataclass(frozen=True)
 class Module:
     params: dict
     ports: list[Port]
@@ -45,7 +55,8 @@ class Module:
     path: Path | None = None
     info: dict = field(default_factory=dict)  # facts used by design checks
     grid: Any = None  # a garage.Grid, for modules made of compartments
-    halves: Callable[[], list[m3.Manifold]] | None = None  # parts that slide, so always print apart
+    parts: Callable[[float], list[Item]] | None = None  # for a given fit; None if it's a single body
+    preview: Callable[[], list[tuple[str, m3.Manifold]]] | None = None  # coloured bodies, to show on screen
 
 
 # ---------------------------------------------------------------- sections
@@ -189,7 +200,8 @@ def adjustable(p: dict) -> Module:
         return [part(0, root, range(0, lanes, 2), root + FINGER), part(length - root, length, range(1, lanes, 2), length - root - FINGER)]
 
     whole = lambda *_: m3.Manifold.batch_boolean(halves(), m3.OpType.Add)
-    return two_ended(path, p, whole, split="nowhere", halves=halves)
+    parts = lambda _: [Item(f" (part {i} of 2)", "", solid) for i, solid in enumerate(halves(), 1)]
+    return two_ended(path, p, whole, split="nowhere", parts=parts)
 
 
 def curve(p: dict) -> Module:

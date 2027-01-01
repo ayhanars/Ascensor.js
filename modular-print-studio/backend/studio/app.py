@@ -89,12 +89,21 @@ class BuildRequest(BaseModel):
 def built(req: BuildRequest) -> dict:
     module, solid = build(req.template_id, req.template_version, req.params)
     settings = templates.get(req.template_id, req.template_version)["parameters"]
-    mesh = solid.to_mesh()
+    bodies = module.preview() if module.preview else [("", solid)]
+    positions, indices, tones, start = [], [], [], 0
+    for tone, body in bodies:
+        mesh = body.to_mesh()
+        points, triangles = np.asarray(mesh.vert_properties)[:, :3], np.asarray(mesh.tri_verts)
+        positions.append(points.round(3).ravel())
+        indices.append(triangles.ravel().astype(int) + start)
+        tones.append([tone, len(points)])
+        start += len(points)
     return {
         "params": {k: module.params[k] for k in settings},
         "ports": [vars(p) for p in module.ports],
-        "positions": np.asarray(mesh.vert_properties)[:, :3].round(3).ravel().tolist(),
-        "indices": np.asarray(mesh.tri_verts).ravel().tolist(),
+        "positions": np.concatenate(positions).tolist(),
+        "indices": np.concatenate(indices).tolist(),
+        "tones": tones,  # [name, number of points] for each body, in order
     }
 
 

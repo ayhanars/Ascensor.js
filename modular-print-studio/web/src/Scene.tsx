@@ -16,6 +16,7 @@ export const GROUP_COLORS: Record<string, string> = {
   Junctions: '#c07bff',
   Garages: '#5f8bff',
   Towers: '#18b0a4',
+  'Shops & buildings': '#ef6f6c',
 }
 const DECK = 4 // floor thickness: driving surface = elevation + this
 
@@ -61,6 +62,8 @@ function TrackPiece({ piece, geometry, color, trouble, ghost }: { piece: Piece; 
     if (controls) controls.enabled = true
   }
 
+  // Shops show each part in its own colour.
+  const painted = geometry.hasAttribute('color') && !trouble && !piece.printed
   return (
     <mesh
       geometry={geometry}
@@ -79,7 +82,7 @@ function TrackPiece({ piece, geometry, color, trouble, ghost }: { piece: Piece; 
       onPointerOver={() => (document.body.style.cursor = 'grab')}
       onPointerOut={() => (document.body.style.cursor = '')}
     >
-      <meshStandardMaterial key={String(ghost)} transparent={ghost || piece.printed} opacity={ghost ? 0.3 : piece.printed ? 0.45 : 1} depthWrite={!ghost} color={trouble ? '#e5383b' : piece.printed ? '#8d99a8' : color} roughness={0.62} emissive={selected ? color : '#000'} emissiveIntensity={selected ? 0.28 : 0} />
+      <meshStandardMaterial key={`${ghost}${painted}`} vertexColors={painted} transparent={ghost || piece.printed} opacity={ghost ? 0.3 : piece.printed ? 0.45 : 1} depthWrite={!ghost} color={trouble ? '#e5383b' : piece.printed ? '#8d99a8' : painted ? '#ffffff' : color} roughness={0.62} emissive={selected ? color : '#000'} emissiveIntensity={selected ? (painted ? 0.12 : 0.28) : 0} />
       {(selected || ghost) && <Edges key={String(ghost)} threshold={35} color={ghost ? color : '#ffffff'} />}
     </mesh>
   )

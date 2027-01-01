@@ -40,6 +40,7 @@ export interface BuildResponse {
   ports: Port[]
   positions: number[]
   indices: number[]
+  tones: [string, number][] // name and number of points of each body, in order
 }
 export type ProjectFull = ProjectInfo & { design: Design }
 

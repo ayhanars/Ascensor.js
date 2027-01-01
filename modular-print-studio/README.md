@@ -49,7 +49,7 @@ designer.
 | Area | State |
 | --- | --- |
 | Proof of concept (section 25) | Software done. **Physical printing and assembly not done.** |
-| Track Builder | 20 modules: TR01-TR15, TR17-TR20 and Crossroad (TR21). |
+| Track Builder | 20 modules: TR01-TR15, TR17-TR20 and Crossroad (TR21), two joint helpers (TR22, TR23) and six shops (TR24-TR29). |
 | TR16 Loop | Not built. It can't print flat without supports, so it needs its own multi-part design. |
 | Splitting for the print bed | Done for everything except Splitter, Merge and Crossroad, which must fit whole. |
 | Export | STL, 3MF, PDF guide and JSON in one ZIP, each STL re-read and checked before download. |
@@ -59,6 +59,7 @@ designer.
 | Towers | First version: Parking Tower and Slim Tower. Open levels that stack on pegs, no keys. No ramps or lift between levels. |
 | Builders | Track, Garage and Tower are separate builders: each project belongs to one and shows only its pieces. Older mixed projects still open. |
 | Joints | Show joints makes the pieces see-through and draws every connector key in place. Width Change joins tracks of different widths. Adjustable Straight slides 15 mm either way, and sets its own length when added to a gap that is straight ahead. |
+| Shops | Gas Station, Shop, Workshop, Car Wash, Diner and Fire Station are starting points of one generator (`roadside.py`): front, roof, floors, windows, forecourt, canopy, sizes and a name on the sign. Plot, building, roof, canopy and sign print apart. Buildings of the same width and depth swap plots. |
 | Joints, still missing | Garages with different compartment sizes, and tracks to garages or towers. |
 | Scale car | A blueprint of the user's car, at the size under "Your cars". Drawn only, never exported. |
 | Smart Garage, still missing | Sliding and hinged doors, drawers, printed text labels. |

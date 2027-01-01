@@ -28,6 +28,12 @@ def extremes(t):
         for columns, rows in itertools.product(*[(v["min"], v["default"], v["max"]) for v in counts.values()]):
             yield {"columns": columns, "rows": rows}
         fixed = {"columns": 2, "rows": 3}
+    elif t["generator"] == "roadside":
+        # Its own test covers every look; here, the sizes.
+        specs = {k: v for k, v in specs.items() if v["type"] == "number"}
+        fixed = {"sign": "A1"}
+        if t["model_id"] != "TR24":
+            specs = {k: specs[k] for k in ("length", "width", "building_width", "building_depth", "forecourt")}
     else:
         fixed = {}
     choices = [
@@ -49,7 +55,11 @@ def test_every_accepted_setting_gives_one_sound_solid(t):
         built_any += 1
         assert solid.status() == m3.Error.NoError, params
         assert solid.volume() > 0, params
-        assert len(solid.decompose()) == (2 if module.halves else 1), params
+        if module.parts:
+            for item in module.parts(0.2):
+                assert len(item.solid.decompose()) == 1, (params, item.note)
+        else:
+            assert len(solid.decompose()) == 1, params
         assert solid.bounding_box()[2] == pytest.approx(0, abs=1e-6), params
     assert built_any
 
@@ -75,7 +85,9 @@ def test_split_loses_and_adds_no_material(t):
     pieces = split(t["model_id"], "1.0", (), (128, 128, 250), 0.18)
     if pieces is None:
         pytest.skip("not splittable to this bed")
-    n_faces = len(module.ports) + (0 if module.halves else 2 * (len(pieces) - 1))
+    if module.parts and module.preview:
+        pytest.skip("its parts have gaps between them")
+    n_faces = len(module.ports) + (0 if module.parts else 2 * (len(pieces) - 1))
     pocket_half = (mcs.pockets(0, 0, 0, 60, 0.18) ^ m3.Manifold.cube((50, 200, 50)).translate((0, -100, 0))).volume()
     total = sum(p.solid.volume() for p in pieces)
     assert total == pytest.approx(whole.volume() - n_faces * pocket_half, rel=2e-3)

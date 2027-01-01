@@ -8,6 +8,7 @@ import { storageGrid, type Edge, type Side } from './garage'
 import { g, GENERATORS as TRACK, MIN_PIECE, pocketsFitCurve, type Module, type P } from './generators'
 import { box, keep, scoped, union, type Box, type Solid } from './kernel'
 import { clearanceFor, key, keyOffset, pockets } from './mcs'
+import { roadside } from './roadside'
 import { parkingTower } from './tower'
 
 const RAD = Math.PI / 180
@@ -15,12 +16,14 @@ const files = import.meta.glob<Template>('../../../backend/studio/templates/[A-Z
 // There is one version of each template so far.
 export const TEMPLATES = Object.values(files).sort((a, b) => (a.model_id < b.model_id ? -1 : 1))
 // Every product family adds its geometry rules here.
-const GENERATORS: typeof TRACK = { ...TRACK, storage_grid: storageGrid, parking_tower: parkingTower }
+const GENERATORS: typeof TRACK = { ...TRACK, storage_grid: storageGrid, parking_tower: parkingTower, roadside }
 export const PRINTERS: Printer[] = printerFile.printers
 
 const findTemplate = (id: string, version: string) => TEMPLATES.find((t) => t.model_id === id && t.version === version)
 
 export const categoryOf = (p: { template_id: string } | undefined) => TEMPLATES.find((t) => t.model_id === p?.template_id)?.category
+
+export const isShop = (p: { template_id: string }) => TEMPLATES.find((t) => t.model_id === p.template_id)?.generator === 'roadside'
 
 export function resolve(t: Template, given: Params): Params {
   for (const name of Object.keys(given)) if (!(name in t.parameters)) throw new ApiError(`${t.name} has no setting called '${name}'.`, name)
@@ -29,6 +32,8 @@ export function resolve(t: Template, given: Params): Params {
     const value = given[name] ?? spec.default
     if (spec.type === 'choice') {
       if (!spec.options.includes(String(value))) throw new ApiError(`${spec.label} must be one of: ${spec.options.join(', ')}.`, name)
+    } else if (spec.type === 'text') {
+      if (typeof value !== 'string' || [...value].length > spec.max_length) throw new ApiError(`${spec.label} can have up to ${spec.max_length} letters.`, name)
     } else {
       if (typeof value !== 'number' || !Number.isFinite(value)) throw new ApiError(`${spec.label} must be a number.`, name)
       if (value < spec.min || value > spec.max) throw new ApiError(`${spec.label} must be between ${g(spec.min)} and ${g(spec.max)}${{ deg: '°', mm: ' mm', count: '' }[spec.unit]}.`, name)
@@ -141,10 +146,11 @@ export function split(s: Source, bed: number[], clearance: number, standard?: De
         }))
       )
     }
+    const items = module.parts?.(clearance)
     for (const plan of cutPlans(module)) {
       const edges = [0, ...plan, module.length]
-      const solids = plan.length ? edges.slice(1).map((b, i) => module.body(edges[i], b)) : module.halves ? module.halves() : [whole]
-      const turns = solids.map((x) => bedRotation(x, bed))
+      const solids = plan.length ? edges.slice(1).map((b, i) => module.body(edges[i], b)) : (items?.map((i) => i.solid) ?? [whole])
+      const turns = solids.map((x, i) => bedRotation(items?.[i].flat ?? x, bed))
       if (turns.includes(null)) continue
       const { width } = module.params
       const faces = module.ports.map((p) => [p.x, p.y, p.rotation + 180, p.width ?? width])
@@ -155,9 +161,13 @@ export function split(s: Source, bed: number[], clearance: number, standard?: De
       const cutter = union(faces.map(([x, y, h, w]) => pockets(x, y, h, w, clearance, standard)))
       return solids.map((x, i) => {
         const solid = keep(x.subtract(cutter))
+        if (items) {
+          const flat = items[i].flat ? keep(items[i].flat!) : solid
+          return { solid, turn: turns[i]!, flat, local: flat, note: items[i].note, role: items[i].role }
+        }
         const note = solids.length > 1 ? ` (part ${i + 1} of ${solids.length})` : ''
         const cut: Cut = { solid, turn: turns[i]!, flat: solid, local: solid, note, role: '' }
-        if (module.path && !module.halves) {
+        if (module.path) {
           const f = module.path.frame(edges[i])
           if (i) cut.joint = [f.x, f.y, f.heading / RAD]
           cut.local = keep(solid.translate([-f.x, -f.y, 0]).rotate([0, 0, -f.heading / RAD]))
@@ -295,6 +305,12 @@ function vehicleIssues(m: Module, v: Design['vehicle'], name: string, id: string
   if (crest && (0.6 * v.length) ** 2 / (8 * crest) > GROUND_CLEARANCE) warn('vehicle_crest', `Cars may scrape their underside on ${name}. Make it longer or lower.`)
   const bend = info.dip_radius || crest
   if (bend && v.length ** 2 / (8 * bend) > GROUND_CLEARANCE + 6) warn('vehicle_nose', `${name} bends up sharply, so car noses may touch the track.`)
+  if (info.bay) {
+    const need = [v.width + 4, v.height + 2, v.length + 2]
+    if (need.some((n, i) => n > info.bay![i]))
+      warn('vehicle_fit', `Your cars won't fit inside ${name}. It needs to be at least ${g(need[0])} mm wide, ${g(need[1])} mm high and ${g(need[2])} mm deep inside.`)
+  }
+  if ((info.canopy_height ?? Infinity) < v.height + 2) warn('vehicle_fit', `Your cars won't fit under the canopy of ${name}. Raise its floor height.`)
   if (info.tunnel_height !== undefined) {
     const edge = Math.min(info.tunnel_height, info.tunnel_side! + p.width / 2 - v.width / 2)
     if (edge < v.height + 3) warn('vehicle_tunnel', `${name} is too low for a ${g(v.height)} mm high car. Raise its inside height.`)
@@ -404,7 +420,7 @@ export function compile(design: Design): Compiled {
       continue
     }
     const bodies = pieces.filter((p) => !p.role).length
-    if (bodies > 1 && !module.halves && !grid?.byDesign)
+    if (bodies > 1 && !module.parts && !grid?.byDesign)
       issues.push({ severity: 'warning', code: 'split', message: `${name} is larger than your print bed, so it will print in ${bodies} connecting parts.`, modules: [piece.id] })
     for (const cut of pieces) {
       if (cut.joint) {

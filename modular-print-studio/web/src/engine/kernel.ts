@@ -54,6 +54,7 @@ export async function loadKernel(options?: { locateFile: () => string }): Promis
 export const cube = (x: number, y: number, z: number): Solid => own(K.Manifold.cube([x, y, z]))
 export const cylinder = (h: number, r: number, segments: number, top = r): Solid => own(K.Manifold.cylinder(h, r, top, segments))
 export const union = (all: Solid[]): Solid => own(K.Manifold.union(all))
+export const hull = (points: [number, number, number][]): Solid => own(K.Manifold.hull(points))
 export const outline = (points: Vec2[]): CrossSection => own(new K.CrossSection([points]))
 export const extrude = (shape: CrossSection, height: number): Solid => own(K.Manifold.extrude(shape, height))
 export function fromMesh(verts: Float64Array, tris: number[]): Solid {

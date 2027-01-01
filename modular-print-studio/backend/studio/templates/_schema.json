@@ -54,6 +54,17 @@
               "options": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
               "advanced": { "type": "boolean" }
             }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "label", "default", "max_length"],
+            "properties": {
+              "type": { "const": "text" },
+              "label": { "type": "string" },
+              "default": { "type": "string" },
+              "max_length": { "type": "integer", "minimum": 1 }
+            }
           }
         ]
       }

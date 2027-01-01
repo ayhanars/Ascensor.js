@@ -1,0 +1,183 @@
+{
+  "model_id": "TR25",
+  "name": "Shop",
+  "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M6 16L20 6L34 16M8 15V34H32V15M17 34V24H23V34",
+    "filled": false
+  },
+  "version": "1.0",
+  "group": "Shops & buildings",
+  "description": "A shop with a flat above it. Put any name on the sign.",
+  "generator": "roadside",
+  "connection_standard": "MCS-2",
+  "parameters": {
+    "sign": {
+      "type": "text",
+      "label": "Name on the sign",
+      "default": "SHOP",
+      "max_length": 20
+    },
+    "front": {
+      "type": "choice",
+      "label": "Front",
+      "default": "shop",
+      "options": [
+        "shop",
+        "showroom",
+        "drive-in",
+        "house"
+      ]
+    },
+    "roof": {
+      "type": "choice",
+      "label": "Roof",
+      "default": "gable",
+      "options": [
+        "flat",
+        "gable",
+        "hip",
+        "barrel",
+        "sawtooth"
+      ]
+    },
+    "floors": {
+      "type": "number",
+      "label": "Floors",
+      "default": 2,
+      "min": 1,
+      "max": 3,
+      "step": 1,
+      "unit": "count"
+    },
+    "outside": {
+      "type": "choice",
+      "label": "In front",
+      "default": "trees",
+      "options": [
+        "nothing",
+        "parking",
+        "trees",
+        "pumps"
+      ]
+    },
+    "canopy": {
+      "type": "choice",
+      "label": "Canopy",
+      "default": "no",
+      "options": [
+        "no",
+        "yes"
+      ]
+    },
+    "windows": {
+      "type": "choice",
+      "label": "Windows",
+      "default": "square",
+      "options": [
+        "square",
+        "tall",
+        "round"
+      ]
+    },
+    "colors": {
+      "type": "choice",
+      "label": "Colours on screen",
+      "default": "classic",
+      "options": [
+        "classic",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "night"
+      ]
+    },
+    "length": {
+      "type": "number",
+      "label": "Length",
+      "default": 110,
+      "min": 90,
+      "max": 220,
+      "step": 1,
+      "unit": "mm"
+    },
+    "building_width": {
+      "type": "number",
+      "label": "Building width",
+      "default": 80,
+      "min": 54,
+      "max": 200,
+      "step": 1,
+      "unit": "mm"
+    },
+    "building_depth": {
+      "type": "number",
+      "label": "Building depth",
+      "default": 44,
+      "min": 30,
+      "max": 120,
+      "step": 1,
+      "unit": "mm"
+    },
+    "forecourt": {
+      "type": "number",
+      "label": "Space in front",
+      "default": 26,
+      "min": 20,
+      "max": 80,
+      "step": 1,
+      "unit": "mm"
+    },
+    "floor_height": {
+      "type": "number",
+      "label": "Floor height",
+      "default": 46,
+      "min": 40,
+      "max": 70,
+      "step": 1,
+      "unit": "mm",
+      "advanced": true
+    },
+    "width": {
+      "type": "number",
+      "label": "Track width",
+      "default": 60,
+      "min": 40,
+      "max": 120,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_height": {
+      "type": "number",
+      "label": "Side wall height",
+      "default": 8,
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_thickness": {
+      "type": "number",
+      "label": "Side wall thickness",
+      "default": 2.4,
+      "min": 1.2,
+      "max": 5,
+      "step": 0.2,
+      "unit": "mm",
+      "shared": true,
+      "advanced": true
+    }
+  },
+  "connections": {
+    "a": "standard_track",
+    "b": "standard_track"
+  },
+  "export_formats": [
+    "stl",
+    "3mf"
+  ]
+}

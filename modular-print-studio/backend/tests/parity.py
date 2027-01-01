@@ -27,6 +27,10 @@ def _settings(t):
     for k, v in t["parameters"].items():
         for option in v.get("options", []):
             yield {k: option}
+    if "sign" in t["parameters"]:
+        yield {"sign": ""}
+        yield {"sign": "B&B-9!", "floors": 3, "roof": "hip", "building_depth": 90}
+        yield {"sign": "çay"}
 
 
 def _shape(solid):
@@ -65,6 +69,8 @@ def _designs():
                 vehicle={"width": 45, "length": 110, "height": 40, "side_clearance": 4}, printer={"profile_id": "prusa-mk4", "nozzle": 0.8})  # fmt: skip
     yield chain([("TR01", {}), ("TR22", {}), ("TR05", {"width": 80}), ("TR23", {"width": 80}), ("TR01", {"width": 100})], printer=mini)
     yield chain([("TR02", {"width": 80}), ("TR05", {"width": 80}), ("TR01", {})], mcs_version="MCS-1")
+    yield chain([("TR24", {"length": 160}), ("TR25", {}), ("TR25", {"sign": "TOYS", "colors": "blue"}), ("TR28", {})], printer=mini)
+    yield chain([("TR24", {}), ("TR26", {})], vehicle={"width": 40, "length": 90, "height": 35, "side_clearance": 4})
     crossing = chain([("TR01", {})])
     crossing["modules"] += [{**crossing["modules"][0], "id": "b", "pose": {"x": 60, "y": -50, "rotation": 80}},
                             {**crossing["modules"][0], "id": "c", "pose": {"x": 156, "y": 2, "rotation": 5}}]  # fmt: skip

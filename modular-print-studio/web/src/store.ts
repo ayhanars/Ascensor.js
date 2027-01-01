@@ -1,9 +1,10 @@
-import { BufferAttribute, BufferGeometry } from 'three'
+import { BufferAttribute, BufferGeometry, Color } from 'three'
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { create } from 'zustand'
 import { api, ApiError } from './api'
 import { findLinks, gridFor, MATES, towerFor, normalise, poseAgainst, snap, straightGap, toWorld, walk, type Placed, type PortRef, type WorldPort } from './layout'
 import { storage } from './storage'
+import { isShop, paint, surprise } from './variants'
 import type { Design, Params, Piece, Port, Pose, Printer, ProjectInfo, Summary, Template, Value } from './types'
 
 export interface Built {
@@ -39,6 +40,12 @@ export const STARTERS: { id: string; name: string; text: string; pieces: [string
     text: 'Climb, cross a bridge, come down',
     pieces: [['TR03'], ['TR09'], ['TR15'], ['TR09', undefined, true], ['TR20']],
   },
+  {
+    id: 'street',
+    name: 'Main street',
+    text: 'A gas station, a shop and a diner',
+    pieces: [['TR24'], ['TR25', { sign: 'BOOKS' }], ['TR28']],
+  },
   { id: 'empty', name: 'Empty', text: 'Start from scratch', pieces: [] },
 ]
 
@@ -57,6 +64,8 @@ async function buildShape(p: Pick<Piece, 'template_id' | 'template_version' | 'p
   const raw = new BufferGeometry()
   raw.setAttribute('position', new BufferAttribute(new Float32Array(r.positions), 3))
   raw.setIndex(r.indices)
+  const colors = paint(r.tones, r.params, (hex) => new Color(hex).toArray())
+  if (colors) raw.setAttribute('color', new BufferAttribute(colors, 3))
   const built = { params: r.params, ports: r.ports, geometry: toCreasedNormals(raw, 0.6) }
   // Key on the full settings too, since that's what a placed piece stores.
   cache.set(keyOf(p), built)
@@ -137,6 +146,7 @@ interface State {
   notify(text: string, tone?: 'info' | 'error'): void
   select(id: string | null): void
   aim(port: PortRef): void
+  surprise(id: string): Promise<void>
   add(templateId: string, params?: Params, byFarEnd?: boolean): Promise<void>
   duplicate(id: string): Promise<void>
   remove(id: string): void
@@ -477,6 +487,15 @@ export const useStudio = create<State>((set, get) => {
         const follow = name === 'end_width' ? downstream(id, Number(value)) : []
         return { pieces: await reseat([...joined(p, { [name]: value }), ...follow], id) }
       }, `${id}.${name}`),
+
+    async surprise(id) {
+      const p = get().design.modules.find((m) => m.id === id)
+      if (!p || !isShop(template(p))) return
+      const { printer, vehicle } = get().design
+      const size = printer.custom ?? get().printers.find((x) => x.id === printer.profile_id) ?? { x: 220, y: 220, z: 250 }
+      const bed = [size.x - 2 * printer.bed_clearance, size.y - 2 * printer.bed_clearance, size.z]
+      report(await get().setMany(id, surprise(template(p), p.params, { car: vehicle, bed })))
+    },
 
     setShared: (name, value) =>
       edit(async () => {

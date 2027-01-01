@@ -88,9 +88,17 @@ TOWER_STEPS = [
 ]
 
 
-def _stack_page(c: canvas.Canvas) -> None:
-    y = _heading(c, "How towers stack", "Levels lift off again, so you can add more later.")
-    for i, text in enumerate(TOWER_STEPS, 1):
+SHOP_STEPS = [
+    "Set the walls of the building into the groove on its plot, doors towards the road.",
+    "Drop the roof onto the step inside the top of the walls.",
+    "Put the canopy, if there is one, onto the pegs of its posts.",
+    "Press the sign into the recess above the doors. A drop of glue keeps it there.",
+]
+
+
+def _steps_page(c: canvas.Canvas, title: str, intro: str, steps: list[str]) -> None:
+    y = _heading(c, title, intro)
+    for i, text in enumerate(steps, 1):
         c.setFillColor(INK)
         c.setFont("GuideBold", 11)
         c.drawString(MARGIN, y, f"{i}.")
@@ -134,8 +142,11 @@ def _joint_page(c: canvas.Canvas, title: str, steps: list[str]) -> None:
     c.showPage()
 
 
+ON_TOP = ("_cover", "_building", "_roof", "_canopy", "_sign")  # would hide what is under them
+
+
 def _is_cover(p, result: Result) -> bool:
-    return p.part >= 0 and result.parts[p.part].name.endswith("_cover")
+    return p.part >= 0 and result.parts[p.part].name.endswith(ON_TOP)
 
 
 def _color(part: int) -> str:
@@ -219,7 +230,9 @@ def assembly_guide(name: str, design: Design, result: Result) -> bytes:
         _joint_page(c, "How track pieces join", [ADJUSTABLE_STEP, *TRACK_STEPS] if slides else TRACK_STEPS)
     kinds = {templates.get(m.template_id, m.template_version)["category"] for m in design.modules}
     if "tower" in kinds:
-        _stack_page(c)
+        _steps_page(c, "How towers stack", "Levels lift off again, so you can add more later.", TOWER_STEPS)
+    if any(templates.get(m.template_id, m.template_version)["generator"] == "roadside" for m in design.modules):
+        _steps_page(c, "How shops go together", "Buildings of the same width and depth fit each other's plots.", SHOP_STEPS)
     if "garage" in kinds:
         _joint_page(c, "How garages join", GRID_STEPS)
     if any(p.front is None and not _is_cover(p, result) for p in result.placed):

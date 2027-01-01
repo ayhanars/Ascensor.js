@@ -31,7 +31,7 @@ export function carSpots(piece: Piece, template: Template, car: Design['vehicle'
     return [inside, { x: width / 2, y: -(p.bay_length + 6.4 + GAP + car.width / 2), z: 0, rotation: 0 }]
   }
   // On the road if the piece is flat, straight and long enough.
-  if (template.group === 'Straights' && p.length >= car.length) return [{ x: p.length / 2, y: 0, z: (p.elevation ?? 0) + 4, rotation: 0 }]
+  if (['Straights', 'Shops & buildings'].includes(template.group) && p.length >= car.length) return [{ x: p.length / 2, y: 0, z: (p.elevation ?? 0) + 4, rotation: 0 }]
   return []
 }
 

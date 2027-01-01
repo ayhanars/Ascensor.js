@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { api } from './api'
 import { GROUP_COLORS } from './Scene'
 import { BUILDERS, holds, isBuilding, layoutFor, roomIn, shapeOf, useStudio } from './store'
-import type { Design, FitPreset, NumberSpec, ParamSpec, Piece, Template, Value } from './types'
+import type { Design, FitPreset, NumberSpec, ParamSpec, Piece, Template, TextSpec, Value } from './types'
+import { isShop, looks } from './variants'
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1)
 export function Library({ onAdded }: { onAdded?: () => void }) {
@@ -100,7 +101,7 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
   return (
     <fieldset className="field">
       <legend>{label}</legend>
-      <div className="segments">
+      <div className={options.length > 4 ? 'segments many' : 'segments'}>
         {options.map(([v, text]) => (
           <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)}>
             {text}
@@ -111,9 +112,41 @@ function Choice<T extends string>({ label, value, options, onChange }: { label: 
   )
 }
 
+function TextControl({ spec, value, onChange }: { spec: TextSpec; value: string; onChange: (v: string) => Promise<string | null> }) {
+  const id = useId()
+  const [draft, setDraft] = useState(value)
+  const [error, setError] = useState<string | null>(null)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const latest = useRef(0)
+  useEffect(() => {
+    setDraft(value)
+    setError(null)
+  }, [value])
+  function change(text: string) {
+    setDraft(text)
+    clearTimeout(timer.current)
+    const mine = ++latest.current
+    timer.current = setTimeout(async () => {
+      const problem = await onChange(text)
+      if (mine === latest.current) setError(problem)
+    }, 300)
+  }
+  return (
+    <div className="field">
+      <label htmlFor={id}>{spec.label}</label>
+      <input id={id} className="text" type="text" autoComplete="off" maxLength={spec.max_length} value={draft} aria-invalid={!!error} aria-describedby={error ? `${id}-e` : undefined} onChange={(e) => change(e.target.value)} />
+      {error && (
+        <p className="error" id={`${id}-e`} role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  )
+}
 
 function ParamControl({ spec, value, onChange }: { spec: ParamSpec; value: Value; onChange: (v: Value) => Promise<string | null> }) {
   if (spec.type === 'choice') return <Choice label={spec.label} value={String(value)} options={spec.options.map((o) => [o, capital(o)])} onChange={(v) => void onChange(v)} />
+  if (spec.type === 'text') return <TextControl spec={spec} value={String(value)} onChange={onChange} />
   return <NumberControl spec={spec} value={Number(value)} onChange={onChange} />
 }
 
@@ -169,7 +202,7 @@ function PieceSettings({ id }: { id: string }) {
       <h2 className="title">{template.name}</h2>
       <p className="muted">{template.description}</p>
       <div className="actions">
-        {!building && !('end_width' in template.parameters) && <button onClick={() => void turnAround(id)} title="Attach by the next end. Turns a left curve into a right one, or a climb into a descent.">
+        {!building && !('end_width' in template.parameters) && <button onClick={() => void turnAround(id)} title="Attach by the next end. Turns a left curve into a right one, a climb into a descent, or puts a shop on the other side.">
           Turn around
         </button>}
         <button onClick={() => rotate(id, building ? 90 : 15)} title={`Rotate ${building ? 90 : 15} degrees. Also disconnects the piece.`}>
@@ -185,6 +218,12 @@ function PieceSettings({ id }: { id: string }) {
         Already printed
       </label>
       {building && <BuildingTools piece={piece} template={template} />}
+      {isShop(template) && !piece.printed && (
+        <section className="expand" aria-label="New look">
+          <p className="muted">{looks(template).toLocaleString('en')} looks to choose from, each in any size and with any name.</p>
+          <button className="primary" onClick={() => void useStudio.getState().surprise(id)}>Surprise me</button>
+        </section>
+      )}
       {own.filter(([, s]) => !s.advanced).map(control)}
       {own.some(([, s]) => s.advanced) && (
         <details>

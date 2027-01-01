@@ -7,7 +7,7 @@ import type { Structure } from './garage'
 import { MCS } from './mcs'
 import { Path, sweep, type Section } from './sweep'
 
-const BASE = MCS.baseThickness
+export const BASE = MCS.baseThickness
 const OVERCUT = 1
 export const MIN_PIECE = 2 * (MCS.keyHalfLength + 3)
 const RAD = Math.PI / 180
@@ -30,6 +30,15 @@ export interface Info {
   dip_radius?: number
   tunnel_side?: number
   tunnel_height?: number
+  bay?: number[] // room inside a drive-in: width, height, depth
+  canopy_height?: number
+}
+/** One part of a module that always prints as several. */
+export interface Item {
+  note: string
+  role: string // '' for the main parts
+  solid: Solid // as assembled
+  flat?: Solid // as printed, if that differs
 }
 export interface Module {
   params: P
@@ -40,7 +49,8 @@ export interface Module {
   path?: Path
   info: Info
   grid?: Structure
-  halves?: () => Solid[] // parts that slide, so always print apart
+  parts?: (clearance: number) => Item[] // for a module that always prints as several
+  preview?: () => [string, Solid][] // coloured bodies, to show on screen
 }
 
 /** Same form as Python's "%g" for the sizes used in messages. */
@@ -64,20 +74,20 @@ const channelSection = (p: P): Section => {
     return [[-half, right], [half, f.z], [half, f.z + up], [-half, right + up]] // prettier-ignore
   }
 }
-function trackBody(path: Path, p: P, outer = outerSection(p), channel = channelSection(p)) {
+export function trackBody(path: Path, p: P, outer = outerSection(p), channel = channelSection(p)) {
   const half = p.width / 2 + p.wall_thickness
   return (s0: number, s1: number) => sweep(path, outer, s0, s1, half).subtract(sweep(path, channel, s0 - OVERCUT, s1 + OVERCUT, half))
 }
 
 const deck = (p: P) => BASE + (p.elevation ?? 0)
-const level = (z: number) => () => z
+export const level = (z: number) => () => z
 
 function portAt(path: Path, s: number, id: string, direction: string): EnginePort {
   const f = path.frame(s)
   return { id, direction, x: f.x, y: f.y, rotation: mod360((s > 0 ? f.heading : f.heading + Math.PI) / RAD), elevation: f.z - BASE, type: 'track' }
 }
 
-function twoEnded(path: Path, p: P, extra: Partial<Module> & { ends?: string } = {}): Module {
+export function twoEnded(path: Path, p: P, extra: Partial<Module> & { ends?: string } = {}): Module {
   const { ends = 'ab', ...rest } = extra
   const ports: EnginePort[] = []
   if (ends.includes('a')) ports.push(portAt(path, 0, 'a', 'in'))
@@ -138,7 +148,8 @@ function adjustable(p: P): Module {
     const plain = trackBody(path, p)(0, length)
     return [part(plain, 0, root, 0, root + FINGER), part(plain, length - root, length, 1, length - root - FINGER)]
   }
-  return twoEnded(path, p, { body: () => union(halves()), split: 'nowhere', halves })
+  const parts = () => halves().map((solid, i) => ({ note: ` (part ${i + 1} of 2)`, role: '', solid }))
+  return twoEnded(path, p, { body: () => union(halves()), split: 'nowhere', parts })
 }
 
 function curve(p: P): Module {
