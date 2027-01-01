@@ -1,4 +1,4 @@
-// How drive-through buildings and road towers look on screen, and random new buildings.
+// How styled roads, drive-through buildings and road towers look on screen, and random new buildings.
 
 import type { Params, Template } from './types'
 
@@ -12,12 +12,20 @@ const PALETTES: Record<string, Record<string, string>> = {
   yellow: { ...COMMON, building: '#ffc61a', roof: '#e8352c', canopy: '#ffc61a', trim: '#ffffff', decor: '#1d2127', pumps: '#e8352c', panel: '#1d2127', letters: '#ffd84d' },
   night: { ...COMMON, plot: '#4b525c', posts: '#9a5cff', building: '#232a3b', roof: '#3a2a6b', canopy: '#232a3b', trim: '#9a5cff', decor: '#ff3fa4', pumps: '#3fe0e6', panel: '#0f1420', letters: '#3fe0e6' },
 }
+/** Roads by style. `plain` is for a Big Gate on a plain road. */
+const ROADS: Record<string, Record<string, string>> = {
+  plain: { road: '#8a94a0', wall: '#8a94a0' },
+  city: { road: '#4a515b', wall: '#a9b1ba', line: '#ffd23f', edge: '#ffffff', cover: '#20252c', rail: '#e9edf1', rib: '#c9d0d8', post: '#1f5fae', lamp: '#ffe27a' },
+  race: { road: '#343a43', wall: '#ffffff', line: '#ffffff', white: '#ffffff', stripe: '#e6281e', tyre: '#15181c' },
+  dragon: { road: '#e8b65a', wall: '#14804a', belly: '#a8641c', scale: '#22b455', spike: '#ff7a1a' },
+}
 const TOWER = { deck: '#18b0a4', turn: '#ffb02e', leg: '#8f979f' }
 
 /** One red, green and blue value per point, or null for a piece in a single colour. */
 export function paint(tones: [string, number][], params: Params, rgb: (hex: string) => number[]): Float32Array | null {
   let palette: Record<string, string> | undefined = PALETTES[String(params.colors)]
   if (!palette && tones.some(([t]) => t === 'turn')) palette = TOWER
+  if (!palette && tones.some(([t]) => t === 'road')) palette = ROADS[String(params.theme)]
   if (!palette) return null
   const out = new Float32Array(3 * tones.reduce((sum, [, n]) => sum + n, 0))
   let at = 0

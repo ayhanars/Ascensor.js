@@ -13,6 +13,17 @@
   "generator": "crossroad",
   "connection_standard": "MCS-3",
   "parameters": {
+    "theme": {
+      "type": "choice",
+      "label": "Road style",
+      "default": "plain",
+      "options": [
+        "plain",
+        "city",
+        "race",
+        "dragon"
+      ]
+    },
     "length": {
       "type": "number",
       "label": "Length",

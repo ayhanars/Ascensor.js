@@ -21,7 +21,7 @@ TRACK_IDS = [t["model_id"] for t in TRACKS]
 
 def extremes(t):
     """Every min/default/max combination of the module's own settings."""
-    specs = {k: v for k, v in t["parameters"].items() if k not in ("wall_thickness",)}
+    specs = {k: v for k, v in t["parameters"].items() if k not in ("wall_thickness", "theme", "gate")}  # test_themes.py has the styles
     if t["category"] == "garage":
         # All sizes on a small grid, then all grids at the normal size.
         counts = {k: specs.pop(k) for k in ("columns", "rows")}

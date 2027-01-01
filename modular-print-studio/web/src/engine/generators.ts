@@ -8,7 +8,7 @@ import { MCS } from './mcs'
 import { Path, sweep, type Section } from './sweep'
 
 export const BASE = MCS.baseThickness
-const OVERCUT = 1
+export const OVERCUT = 1
 export const FLAT_END = 11 // level road at both ends of a slope, for the hook of the next piece
 export const MIN_PIECE = 2 * (MCS.keyHalfLength + 3)
 const RAD = Math.PI / 180
@@ -44,6 +44,7 @@ export interface Item {
   solid: Solid // as assembled
   flat?: Solid // as printed, if that differs
 }
+export type Move = [x: number, y: number, rotation: number]
 export interface Module {
   params: P
   ports: EnginePort[]
@@ -56,6 +57,15 @@ export interface Module {
   parts?: (clearance: number) => Item[] // for a module that always prints as several
   preview?: () => [string, Solid][] // coloured bodies, to show on screen; the first has the joints
   joined?: boolean // parts() already has the joints, and only the built-in ones
+  oneBase?: boolean // all ends are on the first part
+  // For the road styles (themes.ts); generators.py explains them.
+  roads?: [Path, Move][]
+  zones?: [from: number, to: number, part: number][]
+  busy?: [number, number]
+  eave?: number
+  ridge?: number
+  halfAt?: (s: number) => number
+  void?: () => Solid
 }
 
 /** Same form as Python's "%g" for the sizes used in messages. */
@@ -84,7 +94,7 @@ export function trackBody(path: Path, p: P, outer = outerSection(p), channel = c
   return (s0: number, s1: number) => sweep(path, outer, s0, s1, half).subtract(sweep(path, channel, s0 - OVERCUT, s1 + OVERCUT, half))
 }
 
-const deck = (p: P) => BASE + (p.elevation ?? 0)
+export const deck = (p: P) => BASE + (p.elevation ?? 0)
 export const level = (z: number) => () => z
 
 function portAt(path: Path, s: number, id: string, direction: string): EnginePort {
@@ -125,7 +135,7 @@ function widthChange(p: P): Module {
   const wide = (make: (q: P) => Section): Section => (f) => make({ ...p, width: 2 * (a + (b - a) * smoothstep(f.x / length)) })(f)
   const path = new Path([[length, 0]], level(deck(p)), undefined, false)
   const ports = [{ ...portAt(path, 0, 'a', 'in'), width: 2 * a }, { ...portAt(path, length, 'b', 'out'), width: 2 * b }]
-  return { params: p, ports, length, body: trackBody(path, p, wide(outerSection), wide(channelSection)), split: 'anywhere', path, info: { narrowest: 2 * Math.min(a, b) } }
+  return { params: p, ports, length, body: trackBody(path, p, wide(outerSection), wide(channelSection)), split: 'anywhere', path, info: { narrowest: 2 * Math.min(a, b) }, halfAt: (s) => a + (b - a) * smoothstep(s / length) }
 }
 
 const TRAVEL = 15
@@ -154,7 +164,7 @@ function adjustable(p: P): Module {
     return [part(plain, 0, root, 0, root + FINGER), part(plain, length - root, length, 1, length - root - FINGER)]
   }
   const parts = () => halves().map((solid, i) => ({ note: ` (part ${i + 1} of 2)`, role: '', solid }))
-  return twoEnded(path, p, { body: () => union(halves()), split: 'nowhere', parts })
+  return twoEnded(path, p, { body: () => union(halves()), split: 'nowhere', parts, zones: [[0, root, 0], [length - root, length, 1]] }) // prettier-ignore
 }
 
 function curve(p: P): Module {
@@ -240,7 +250,7 @@ function tunnel(p: P): Module {
   }
   const channel: Section = (f) => [[-half, f.z], [half, f.z], [half, f.z + side], [FLAT, f.z + p.height], [-FLAT, f.z + p.height], [-half, f.z + side]] // prettier-ignore
   const path = new Path([[p.length, 0]], level(deck(p)))
-  return twoEnded(path, p, { body: trackBody(path, p, outer, channel), info: { tunnel_side: side, tunnel_height: p.height } })
+  return twoEnded(path, p, { body: trackBody(path, p, outer, channel), info: { tunnel_side: side, tunnel_height: p.height }, eave: side + slant * t, ridge: p.height + t })
 }
 
 const ARCH_ROOF = 5
@@ -257,20 +267,19 @@ function bridge(p: P): Module {
   if (leg < BASE + p.wall_height) throw new ApiError(`Raise the bridge to at least ${Math.ceil(ARCH_ROOF + rise + p.wall_height)} mm so a track fits underneath.`, 'height')
   const abutment = (length - count * opening - (count - 1) * pier) / 2
   const starts = Array.from({ length: count }, (_, i) => abutment + i * (opening + pier))
-  const depth = p.width + 2 * p.wall_thickness + 2 * OVERCUT
+  const depth = p.width + 2 * p.wall_thickness + 8
   const top = z - ARCH_ROOF
   const path = new Path([[length, 0]], level(z))
   const plain = trackBody(path, q)
-  const body = (a: number, b: number) => {
-    const arches = starts.map((x) => {
+  const arches = () =>
+    union(starts.map((x) => {
       const h = opening / 2
       const c = x + h
       const shape: Vec2[] = [[c - h, -OVERCUT], [c + h, -OVERCUT], [c + h, leg], [c + FLAT, top], [c - FLAT, top], [c - h, leg]] // prettier-ignore
       return extrude(outline(shape), depth).rotate([90, 0, 0]).translate([0, depth / 2, 0])
-    })
-    return plain(a, b).subtract(union(arches))
-  }
-  return twoEnded(path, q, { body, split: starts.slice(1).map((x) => x - pier / 2) })
+    }))
+  const body = (a: number, b: number) => plain(a, b).subtract(arches())
+  return twoEnded(path, q, { body, split: starts.slice(1).map((x) => x - pier / 2), void: arches })
 }
 
 function finishLine(p: P): Module {
@@ -282,30 +291,29 @@ function finishLine(p: P): Module {
   const z = deck(p)
   const mid = p.length / 2
   const cells: [number, number, number, number][] = []
+  let reach = 7
   if (style === 'line') cells.push([mid - 4, -p.width / 2 + 2, 8, p.width - 4])
   else {
     const eighths = p.width / 8
     // Round halves to even, as Python does.
     const across = Math.max(4, eighths % 1 === 0.5 ? 2 * Math.round(eighths / 2) : Math.round(eighths))
     const size = p.width / across
+    reach = 1.5 * size + 3
     for (let row = 0; row < 3; row++)
       for (let col = 0; col < across; col++)
         if ((row + col) % 2 === 0) cells.push([mid + (row - 1.5) * size + 0.1, -p.width / 2 + col * size + 0.1, size - 0.2, size - 0.2])
   }
   const body = (a: number, b: number) =>
     plain(a, b).subtract(union(cells.map(([x, y, sx, sy]) => cube(sx, sy, groove + OVERCUT).translate([x, y, z - groove]))))
-  return twoEnded(path, p, { body })
+  return twoEnded(path, p, { body, busy: [mid - reach, mid + reach] })
 }
 
-function branched(p: P, branches: [Path, (m: Solid) => Solid][], ports: EnginePort[], info: Info): Module {
+function branched(p: P, roads: [Path, Move][], ports: EnginePort[], info: Info): Module {
   const half = p.width / 2 + p.wall_thickness
-  const body = () =>
-    union(branches.map(([path, turn]) => turn(sweep(path, outerSection(p), 0, path.length, half)))).subtract(
-      union(branches.map(([path, turn]) => turn(sweep(path, channelSection(p), -OVERCUT, path.length + OVERCUT, half)))),
-    )
-  return { params: p, ports, length: Math.max(...branches.map(([b]) => b.length)), body, split: 'nowhere', info }
+  const all = (section: Section, over: number) => union(roads.map(([path, [x, y, turn]]) => sweep(path, section, -over, path.length + over, half).rotate([0, 0, turn]).translate([x, y, 0])))
+  const body = () => all(outerSection(p), 0).subtract(all(channelSection(p), OVERCUT))
+  return { params: p, ports, length: Math.max(...roads.map(([b]) => b.length)), body, split: 'nowhere', info, roads }
 }
-const same = (m: Solid) => m
 
 function splitter(p: P, merging: boolean): Module {
   const half = (p.angle / 2) * RAD
@@ -317,7 +325,7 @@ function splitter(p: P, merging: boolean): Module {
   const [left, right] = [1, -1].map((side) => new Path([[16, 0], [r * half, side / r], [run, 0]], level(deck(p)))) // prettier-ignore
   const [one, two] = merging ? ['out', 'in'] : ['in', 'out']
   const ports = [portAt(left, 0, 'a', one), portAt(left, left.length, 'left', two), portAt(right, right.length, 'right', two)]
-  return branched(p, [[left, same], [right, same]], ports, { radius: r }) // prettier-ignore
+  return branched(p, [[left, [0, 0, 0]], [right, [0, 0, 0]]], ports, { radius: r }) // prettier-ignore
 }
 
 function crossroad(p: P): Module {
@@ -327,8 +335,7 @@ function crossroad(p: P): Module {
   const path = new Path([[length, 0]], level(deck(p)))
   const port = (id: string, x: number, y: number, rotation: number) => ({ id, direction: 'both', x, y, rotation, elevation, type: 'track' })
   const half = length / 2
-  const turn = (m: Solid) => m.rotate([0, 0, 90]).translate([half, -half, 0])
-  return branched(p, [[path, same], [path, turn]], [port('a', 0, 0, 180), port('b', length, 0, 0), port('left', half, half, 90), port('right', half, -half, 270)], {}) // prettier-ignore
+  return branched(p, [[path, [0, 0, 0]], [path, [half, -half, 90]]], [port('a', 0, 0, 180), port('b', length, 0, 0), port('left', half, half, 90), port('right', half, -half, 270)], {}) // prettier-ignore
 }
 
 export const GENERATORS: Record<string, (p: P) => Module> = {

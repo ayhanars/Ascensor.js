@@ -8,15 +8,22 @@ import type { Params } from '../types'
 import { BASE, g, type EnginePort, type Item, type Module, type P } from './generators'
 import { box, cube, cylinder, extrude, flat, hull, outline, union, type Solid, type Vec2 } from './kernel'
 
-type Shape = (string | number | number[])[]
+export type Shape = (string | number | number[])[]
+/** A face for gate.ts. */
+export interface Gate {
+  clear: number
+  opening: Shape
+  layers: { color: string; low: number; high: number; round?: number; inside?: number; add: Shape[]; cut?: Shape[] }[]
+}
 interface Art {
   font: Record<string, number[][][]>
   toppers: Record<string, { color: string; add: Shape[]; cut: Shape[] }[]>
   decor: Record<string, { pitch: number; shapes: Shape[] }>
   crests: Record<string, number[][]>
+  gates: Record<string, Gate>
 }
-const ART = ART_FILE as unknown as Art
-const NOMINAL_GAP = 0.2
+export const ART = ART_FILE as unknown as Art
+export const NOMINAL_GAP = 0.2
 const ISLAND = 8
 const CORNER = 12
 const INSET = 3
@@ -62,7 +69,7 @@ function round(x0: number, y0: number, x1: number, y1: number, r: number): Vec2[
   return corners.flatMap(([cx, cy, a]) => range(9).map((k): Vec2 => [cx + r * Math.cos((a + 11.25 * k) * RAD), cy + r * Math.sin((a + 11.25 * k) * RAD)]))
 }
 /** A block around the origin with round corners. */
-const slab = (hx: number, hy: number, r: number, z0: number, z1: number) => extrude(outline(round(-hx, -hy, hx, hy, r)), z1 - z0).translate([0, 0, z0])
+export const slab = (hx: number, hy: number, r: number, z0: number, z1: number) => extrude(outline(round(-hx, -hy, hx, hy, r)), z1 - z0).translate([0, 0, z0])
 /** The hull of round rectangles. */
 const layers = (levels: Level[]) => hull(levels.flatMap(([hx, hy, r, z]) => round(-hx, -hy, hx, hy, r).map(([x, y]): [number, number, number] => [x, y, z])))
 
@@ -85,7 +92,7 @@ function curve(knots: number[][]): Vec2[] {
     })
   })
 }
-function drawn([kind, ...rest]: Shape): Vec2[] {
+export function drawn([kind, ...rest]: Shape): Vec2[] {
   if (kind === 'curve') return curve(rest as number[][])
   const [x, y, r, inner, tips] = rest as number[]
   if (kind === 'box') return round(x, y, r, inner, tips)
@@ -135,8 +142,13 @@ function letters(text: string, room: number): { shape: () => CrossSection; wide:
   for (const c of text) if (!(c in ART.font)) throw new ApiError("Signs can use A to Z, 0 to 9, spaces and & - . ! '", 'sign')
   const unit = Math.min(UNIT_MAX, room / (6 * text.length))
   if (unit < UNIT_MIN) throw new ApiError(`This sign has room for ${Math.floor(room / UNIT_MIN / 6)} letters. Use a shorter name or a longer building.`, 'sign')
+  // Made again for each use, as shapes don't outlive a build.
+  return { shape: () => flat(strokesOf(text, unit)), wide: 6 * text.length * unit }
+}
+/** Every stroke of some words around the origin. Capitals are 6 units high. */
+export function strokesOf(text: string, unit: number): Vec2[][] {
   const r = 0.65 * unit
-  const strokes = [...text].flatMap((c, i) =>
+  return [...text].flatMap((c, i) =>
     ART.font[c].flatMap((line) => {
       const spots = line.map(([x, y]): Vec2 => [(6 * i - 3 * text.length + 1 + x + SLANT * (y - 3)) * unit, (y - 3) * unit])
       return spots.slice(1).map(([bx, by], k): Vec2[] => {
@@ -147,8 +159,6 @@ function letters(text: string, room: number): { shape: () => CrossSection; wide:
       })
     }),
   )
-  // Made again for each use, as shapes don't outlive a build.
-  return { shape: () => flat(strokes), wide: 6 * text.length * unit }
 }
 
 /** A figure lying on its back, one body per colour. Its tongue points to -y. */
@@ -456,5 +466,6 @@ export function roadhouse(p: P): Module {
     info: hall ? { tunnel_side: doorSide - 2, tunnel_height: clear } : { canopy_height: clear },
     parts,
     preview,
+    oneBase: true,
   }
 }

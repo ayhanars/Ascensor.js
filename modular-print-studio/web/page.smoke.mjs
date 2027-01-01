@@ -141,6 +141,21 @@ try {
   check((await page.locator('.pieces li').count()) === 4, 'a track leads up a tower and down again')
   const tower = await download()
   check(['tower_entrance', 'tower_top', 'tower_leg'].every((n) => tower.some((s) => s.includes(n))) && !tower.some((n) => n.includes('connector_key')), `the road tower prints without keys (${tower.length})`)
+
+  // Road styles: a new piece follows the track, and the whole track changes at once, its gate included.
+  await fresh(/^Dragon ride/)
+  check((await page.locator('.pieces li').count()) === 7, 'a dragon to drive through')
+  const style = (name) => page.getByRole('button', { name, exact: true })
+  await page.getByRole('button', { name: 'Short Straight' }).first().click()
+  await ready()
+  check((await style('Dragon').first().getAttribute('aria-pressed')) === 'true', 'a new piece follows the style of the track')
+  await page.getByRole('button', { name: /Whole project/ }).click()
+  await style('Race').click()
+  await ready()
+  await page.locator('.pieces button').nth(3).click()
+  check((await style('Race').evaluateAll((all) => all.map((b) => b.getAttribute('aria-pressed')).join())) === 'true,true', 'one click changes every road and the gate')
+  const ride = await download()
+  check(['big_gate', 'big_gate_face'].every((n) => ride.some((s) => s.replace(/(_x\d+)?\.stl$/, '').endsWith(`_${n}`))), `the gate prints as a base and a face (${ride.length})`)
   check(problems.length === 0, `no errors on the page ${problems}`)
 } catch (e) {
   await page.screenshot({ path: 'smoke-failure.png' })

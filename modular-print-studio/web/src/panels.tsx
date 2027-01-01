@@ -263,6 +263,9 @@ function ProjectSettings() {
   const sharedControl = ([name, spec]: [string, ParamSpec]) => (
     <ParamControl key={name} spec={spec} value={first!.params[name]} onChange={(v) => setShared(name, Number(v))} />
   )
+  const styled = design.modules.filter((m) => 'theme' in (of(m.template_id)?.parameters ?? {}))
+  const styles = new Set(styled.map((m) => String(shapeOf(m)?.params.theme)))
+  const theme = styled.length ? of(styled[0].template_id)!.parameters.theme : null
   const vehicle = (name: keyof typeof design.vehicle, spec: NumberSpec) => (
     <NumberControl
       spec={spec}
@@ -280,6 +283,12 @@ function ProjectSettings() {
       {design.modules.length ? (
         <>
           {capacity > 0 && <p>Room for <b>{capacity} cars</b>.</p>}
+          {theme?.type === 'choice' && (
+            <>
+              <Choice label="Style of all roads" value={styles.size === 1 ? [...styles][0] : ''} options={theme.options.map((o) => [o, capital(o)])} onChange={(v) => void useStudio.getState().setTheme(v).then((e) => e && useStudio.getState().notify(e, 'error'))} />
+              <p className="muted">Click a piece to give it a style of its own.</p>
+            </>
+          )}
           {shared.filter(([, s]) => !s.advanced).map(sharedControl)}
           {first && (
             <details>

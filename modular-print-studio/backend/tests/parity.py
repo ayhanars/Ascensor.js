@@ -5,6 +5,8 @@ After an intended geometry change: python -m tests.parity
 
 import json
 import math
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing import get_context
 from pathlib import Path
 
 from studio import templates
@@ -27,6 +29,11 @@ def _settings(t):
     for k, v in t["parameters"].items():
         for option in v.get("options", []):
             yield {k: option}
+    if "theme" in t["parameters"]:
+        # Every style on the largest and smallest piece, and on sizes that don't come out even.
+        for theme in ("city", "race", "dragon"):
+            for pick in (lambda v: v["min"], lambda v: v["max"], lambda v: v["min"] + v["step"] * round(0.37 * (v["max"] - v["min"]) / v["step"])):
+                yield {"theme": theme, **({"gate": theme} if "gate" in t["parameters"] else {}), **{k: pick(v) for k, v in numbers.items()}}
     if "sign" in t["parameters"]:
         yield {"sign": ""}
         yield {"sign": "B&B-9!", "building": "hall", "upstairs": 2, "roof": "hip", "side_roads": "both", "equipment": "pumps", "length": 170}
@@ -75,6 +82,8 @@ def _designs():
     yield chain([("TR02", {"width": 80}), ("TR05", {"width": 80}), ("TR01", {})], mcs_version="MCS-1")
     yield chain([("TR02", {"width": 80}), ("TR06", {}), ("TR22", {}), ("TR05", {"width": 80})], printer=mini, mcs_version="MCS-2")
     yield chain([("TR31", {}), ("TR31", {"sign": "TOYS", "colors": "blue"}), ("TR32", {}), ("TR08", {}), ("TR05", {"elevation": 30})])
+    yield chain([("TR24", {"theme": "dragon"}), ("TR06", {"theme": "dragon"}), ("TR12", {"theme": "dragon"}), ("TR23", {"theme": "race"}), ("TR24", {"gate": "city", "theme": "city"})], printer=mini)
+    yield chain([("TR24", {"theme": "race"}), ("TR02", {"theme": "city"}), ("TR05", {"theme": "dragon"})], mcs_version="MCS-2")
     yield dict(modules=[{"id": str(i), "template_id": id, "pose": {"x": 140 * i}} for i, id in enumerate(("TR30", "TR33", "TR35"))], vehicle={"width": 40, "length": 90, "height": 42, "side_clearance": 4}, mcs_version="MCS-2")
     yield {"modules": [
         {"id": "t", "template_id": "PT03", "pose": {"x": 30, "y": 10, "rotation": 90}},
@@ -117,11 +126,19 @@ def _designs():
 
 
 def generate() -> dict:
-    designs = [Design.model_validate(d) for d in _designs()]
-    return {
-        "modules": [{"template": t["model_id"], "params": p, **_module(t, p)} for t in templates.latest() for p in _settings(t)],
-        "designs": [{"design": d.model_dump(), "summary": summary(compile_design(d))} for d in designs],
-    }
+    cases = [(t, p) for t in templates.latest() for p in _settings(t)]
+    with ProcessPoolExecutor(mp_context=get_context("spawn")) as pool:
+        modules = pool.map(_module, *zip(*cases), chunksize=8)
+        designs = pool.map(_design, _designs())
+        return {
+            "modules": [{"template": t["model_id"], "params": p, **m} for (t, p), m in zip(cases, modules)],
+            "designs": list(designs),
+        }
+
+
+def _design(d):
+    design = Design.model_validate(d)
+    return {"design": design.model_dump(), "summary": summary(compile_design(design))}
 
 
 if __name__ == "__main__":

@@ -44,7 +44,19 @@ export const STARTERS: { id: string; name: string; text: string; pieces: [string
     id: 'town',
     name: 'Main street',
     text: 'A loop through a gas station and a car wash',
-    pieces: [['TR30', { lanes: 1 }], ['TR03', { length: 60 }], ['TR05'], ['TR05'], ['TR31'], ['TR03', { length: 60 }], ['TR05'], ['TR05']],
+    pieces: [['TR30', { lanes: 1 }], ['TR03', { length: 60, theme: 'city' }], ['TR05'], ['TR05'], ['TR31'], ['TR03', { length: 60 }], ['TR05'], ['TR05']],
+  },
+  {
+    id: 'dragon',
+    name: 'Dragon ride',
+    text: "Into the dragon's mouth and over its back",
+    pieces: [['TR12', { length: 240, height: 18, theme: 'dragon' }], ['TR06'], ['TR06'], ['TR24'], ['TR01'], ['TR06'], ['TR06']],
+  },
+  {
+    id: 'race',
+    name: 'Race day',
+    text: 'A start arch, fast corners and a chicane',
+    pieces: [['TR19', { length: 240, theme: 'race' }], ['TR06'], ['TR06'], ['TR24'], ['TR01'], ['TR06'], ['TR06']],
   },
   {
     id: 'climb',
@@ -169,6 +181,7 @@ interface State {
   duplicate(id: string): Promise<void>
   remove(id: string): void
   setParam(id: string, name: string, value: Value): Promise<string | null>
+  setTheme(theme: string): Promise<string | null>
   setShared(name: string, value: number): Promise<string | null>
   setMany(id: string, params: Params): Promise<string | null>
   expand(id: string, cars: number, where: 'right' | 'top'): Promise<void>
@@ -436,6 +449,12 @@ export const useStudio = create<State>((set, get) => {
           const shared: Params = Object.fromEntries(
             Object.entries(t.parameters).flatMap(([k, s]) => (model && s.type === 'number' && s.shared ? [[k, model.params[k]]] : [])),
           )
+          // And its road style, as the last piece has it.
+          const styled = design.modules.findLast((m) => 'theme' in template(m).parameters)
+          if (styled && 'theme' in t.parameters) {
+            shared.theme = shapeOf(styled)!.params.theme
+            if (shared.theme !== 'plain' && 'gate' in t.parameters) shared.gate = shared.theme
+          }
           if (isBuilding(t)) Object.assign(shared, roomIn(t, design.vehicle, given))
           if (isRoadTower(t)) Object.assign(shared, roomOnTower(design.vehicle))
           const draft: Piece = {
@@ -522,6 +541,15 @@ export const useStudio = create<State>((set, get) => {
       const joined = findLinks(get().design.modules.map(placed)).links.some((l) => l.some((r) => r.piece === id))
       report(await get().setMany(id, surprise(template(p), p.params, { car: vehicle, bed, joined })))
     },
+
+    setTheme: (theme) =>
+      edit(async () => {
+        const { modules } = get().design
+        const fits = (p: Piece) => 'theme' in template(p).parameters
+        const changed = modules.filter((p) => fits(p) && !p.printed).map((p) => ({ ...p, params: { ...p.params, theme, ...(theme !== 'plain' && 'gate' in p.params ? { gate: theme } : {}) } }))
+        if (changed.length < modules.filter(fits).length) get().notify('Pieces that are already printed keep their style.')
+        return { pieces: changed.length ? await reseat(changed, changed[0].id) : modules }
+      }, 'theme'),
 
     setShared: (name, value) =>
       edit(async () => {
