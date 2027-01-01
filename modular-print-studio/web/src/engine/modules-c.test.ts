@@ -1,4 +1,4 @@
 import { compareModules, startEngine } from './parity'
 
 startEngine()
-compareModules(2, 3)
+compareModules(2, 4)

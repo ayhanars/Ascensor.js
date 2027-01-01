@@ -57,7 +57,12 @@ export const union = (all: Solid[]): Solid => own(K.Manifold.union(all))
 export const hull = (points: [number, number, number][]): Solid => own(K.Manifold.hull(points))
 export const hullOf = (solids: Solid[]): Solid => own(K.Manifold.hull(solids))
 export const outline = (points: Vec2[]): CrossSection => own(new K.CrossSection([points]))
-export const extrude = (shape: CrossSection, height: number): Solid => own(K.Manifold.extrude(shape, height))
+/** Overlapping outlines as one shape, whichever way around each is drawn. */
+export function flat(outlines: Vec2[][]): CrossSection {
+  const area = (p: Vec2[]) => p.reduce((sum, a, i) => sum + a[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * a[1], 0)
+  return own(new K.CrossSection(outlines.map((p) => (area(p) > 0 ? p : [...p].reverse()))))
+}
+export const extrude = (shape: CrossSection, height: number, divisions = 0, twist = 0): Solid => own(K.Manifold.extrude(shape, height, divisions, twist))
 export function fromMesh(verts: Float64Array, tris: number[]): Solid {
   const solid = own(new K.Manifold(new K.Mesh({ numProp: 3, vertProperties: new Float32Array(verts), triVerts: new Uint32Array(tris) })))
   if (solid.status() !== 'NoError' || solid.volume() <= 0) throw new Error(`Sweep produced an invalid solid: ${solid.status()}`)

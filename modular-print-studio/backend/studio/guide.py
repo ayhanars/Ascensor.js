@@ -98,6 +98,7 @@ BUILDING_STEPS = [
     "Join the base to the road like any other piece.",
     "Halls: set the walls into the groove on the islands, then drop the roof into the top of the walls.",
     "Canopies: lower the canopy onto the pegs of the posts.",
+    "Push the tongue of the big figure, if there is one, into the slot on top.",
     "Nothing needs glue, so you can lift the roof off to reach the cars.",
 ]
 ROAD_TOWER_STEPS = [
@@ -178,7 +179,7 @@ def _joint_page(c: canvas.Canvas, title: str, steps: list[str]) -> None:
     c.showPage()
 
 
-ON_TOP = ("_cover", "_building", "_roof", "_canopy", "_leg")  # would hide what is under them
+ON_TOP = ("_cover", "_building", "_roof", "_canopy", "_leg", "_topper")  # would hide what is under them
 
 
 def _is_cover(p, result: Result) -> bool:
