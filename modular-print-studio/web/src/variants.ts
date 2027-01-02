@@ -3,14 +3,14 @@
 import type { Params, Template } from './types'
 
 /** Screen colours per part. Every part also prints on its own, so each can have its own filament. */
-const COMMON = { plot: '#7c858f', posts: '#f2f4f6' }
+const COMMON = { plot: '#3d434c', posts: '#f2f4f6' }
 const PALETTES: Record<string, Record<string, string>> = {
-  classic: { ...COMMON, building: '#fff4dc', roof: '#e4572e', canopy: '#e4572e', trim: '#1f9e9a', decor: '#e4572e', pumps: '#1f9e9a', panel: '#17474f', letters: '#ffe9b0' },
-  red: { ...COMMON, building: '#e02b20', roof: '#ffffff', canopy: '#e02b20', trim: '#ffc72c', decor: '#ffc72c', pumps: '#e02b20', panel: '#ffffff', letters: '#e02b20' },
-  blue: { ...COMMON, building: '#1e7be0', roof: '#35c4f0', canopy: '#1e7be0', trim: '#ffffff', decor: '#8be4ff', pumps: '#ff4fa0', panel: '#ffffff', letters: '#1260bd' },
-  green: { ...COMMON, building: '#2b3138', roof: '#6fd128', canopy: '#2b3138', trim: '#6fd128', decor: '#6fd128', pumps: '#14181d', panel: '#6fd128', letters: '#14181d' },
-  yellow: { ...COMMON, building: '#ffc61a', roof: '#e8352c', canopy: '#ffc61a', trim: '#ffffff', decor: '#1d2127', pumps: '#e8352c', panel: '#1d2127', letters: '#ffd84d' },
-  night: { ...COMMON, plot: '#4b525c', posts: '#9a5cff', building: '#232a3b', roof: '#3a2a6b', canopy: '#232a3b', trim: '#9a5cff', decor: '#ff3fa4', pumps: '#3fe0e6', panel: '#0f1420', letters: '#3fe0e6' },
+  classic: { ...COMMON, main: '#e4572e', accent: '#1f9e9a', building: '#fff4dc', roof: '#e4572e', canopy: '#e4572e', trim: '#1f9e9a', decor: '#e4572e', pumps: '#1f9e9a', panel: '#17474f', letters: '#ffe9b0' },
+  red: { ...COMMON, main: '#e0241b', accent: '#ffbe0b', building: '#e02b20', roof: '#ffffff', canopy: '#e02b20', trim: '#ffc72c', decor: '#ffc72c', pumps: '#e02b20', panel: '#ffffff', letters: '#e02b20' },
+  blue: { ...COMMON, main: '#1273e6', accent: '#ffd21f', building: '#1e7be0', roof: '#35c4f0', canopy: '#1e7be0', trim: '#ffffff', decor: '#8be4ff', pumps: '#ff4fa0', panel: '#ffffff', letters: '#1260bd' },
+  green: { ...COMMON, main: '#2fae3b', accent: '#ffd21f', building: '#2b3138', roof: '#6fd128', canopy: '#2b3138', trim: '#6fd128', decor: '#6fd128', pumps: '#14181d', panel: '#6fd128', letters: '#14181d' },
+  yellow: { ...COMMON, main: '#f5a800', accent: '#2b3442', building: '#ffc61a', roof: '#e8352c', canopy: '#ffc61a', trim: '#ffffff', decor: '#1d2127', pumps: '#e8352c', panel: '#1d2127', letters: '#ffd84d' },
+  night: { ...COMMON, main: '#6a3df0', accent: '#3fe0e6', plot: '#4b525c', posts: '#9a5cff', building: '#232a3b', roof: '#3a2a6b', canopy: '#232a3b', trim: '#9a5cff', decor: '#ff3fa4', pumps: '#3fe0e6', panel: '#0f1420', letters: '#3fe0e6' },
 }
 /** Roads by style. `plain` is for a Big Gate on a plain road. */
 const ROADS: Record<string, Record<string, string>> = {
@@ -37,6 +37,12 @@ export function paint(tones: [string, number][], params: Params, rgb: (hex: stri
 }
 
 export const isRoadhouse = (t?: Template) => t?.generator === 'roadhouse'
+/** Width of the islands of a giant building. Traffic lights need more room to stand. */
+export const islandOf = (p: object) => {
+  const { shape, island } = p as { shape: string; island: number }
+  return shape === 'lights' ? Math.max(island, 26) : island
+}
+export const isGiant = (t?: Template) => t?.generator === 'giant'
 /** Settings that do nothing for an open canopy. */
 export const HALL_ONLY = ['roof', 'windows', 'upstairs', 'crest']
 
@@ -44,6 +50,19 @@ interface Limits {
   car: { width: number; height: number }
   bed: number[] // room on the print bed: x, y, z
   joined: boolean // roads are joined to it, so its lanes and side roads stay
+}
+
+/** Another shape and other colours. All shapes are equally long, so the track around them stays as it is. */
+export function surpriseGiant(t: Template, now: Params, joined: boolean, random = Math.random): Params {
+  const options = (name: string) => (t.parameters[name] as { options: string[] }).options
+  const other = (name: string, from = options(name)) => {
+    const rest = from.filter((o) => o !== now[name])
+    return rest[Math.floor(random() * rest.length)]
+  }
+  // Traffic lights have their lanes further apart, and only the burger has side roads.
+  const fixed = joined && (now.side_roads !== 'none' || (now.lanes === 2 && now.shape === 'lights'))
+  const shapes = options('shape').filter((s) => !(joined && now.lanes === 2 && s === 'lights'))
+  return { ...now, colors: other('colors'), ...(fixed ? {} : { shape: other('shape', shapes) }) }
 }
 
 /** Every choice at random. Keeps the name, and the sizes too unless the new look needs others to work or to fit the printer. */

@@ -49,7 +49,7 @@ designer.
 | Area | State |
 | --- | --- |
 | Proof of concept (section 25) | Software done. **Physical printing and assembly not done.** |
-| Track Builder | 26 modules: TR01-TR15, TR17-TR20, Crossroad (TR21), two joint helpers (TR22, TR23), Climbing Curve, Wall Curve, Roundabout and Turnaround (TR25-TR28), Jump Over (TR29), Overpass (TR36) and six drive-through buildings (TR30-TR35). |
+| Track Builder | 26 modules: TR01-TR15, TR17-TR20, Crossroad (TR21), two joint helpers (TR22, TR23), Climbing Curve, Wall Curve, Roundabout and Turnaround (TR25-TR28), Jump Over (TR29), Overpass (TR36) and six giant drive-through buildings (TR37-TR42). Side walls end in a round rail. |
 | TR16 Loop | Not built. It can't print flat without supports, so it needs its own multi-part design. |
 | Splitting for the print bed | Done for everything except Splitter, Merge and Crossroad, which must fit whole. |
 | Export | STL, 3MF, PDF guide and JSON in one ZIP, each STL re-read and checked before download. |
@@ -59,7 +59,8 @@ designer.
 | Towers | First version: Parking Tower and Slim Tower: open levels that stack on pegs. Road Tower (PT03): cars drive in from the track, climb past parking bays and leave at the top. No lift. |
 | Builders | Track, Garage and Tower are separate builders: each project belongs to one and shows only its pieces. Older mixed projects still open. |
 | Joints | Show joints makes the pieces see-through and draws every hook and key in place. Track joints are part of the pieces: no keys, no glue. Width Change joins tracks of different widths. Adjustable Straight slides 15 mm either way, and sets its own length when added to a gap that is straight ahead. |
-| Drive-through buildings | Gas Station, Car Wash, Drive-Through Diner, Repair Shop, Fire Station and Toll Gate are starting points of one generator (`roadhouse.py`): hall or canopy, one or two lanes, side roads, equipment, roof, windows, floors, a figure on top, relief decoration, sizes and a name. Every lane and side road is a normal track end. Base, walls and roof or canopy print apart and drop together. |
+| Giant buildings | Burger Diner, Engine Garage, Hydrant Station, Wave Car Wash, Giant Pump Station and Traffic Light Toll (`giants.py`): each is one giant thing to drive through, 120 mm long, with one or two lanes and a name. They print as single-colour parts that push together without glue; only the white letters and a few caps need a change of filament. Not test-printed yet. |
+| Older buildings | Hidden for now: older projects that use TR30-TR35 still open. Gas Station, Car Wash, Drive-Through Diner, Repair Shop, Fire Station and Toll Gate are starting points of one generator (`roadhouse.py`): hall or canopy, one or two lanes, side roads, equipment, roof, windows, floors, a figure on top, relief decoration, sizes and a name. Every lane and side road is a normal track end. Base, walls and roof or canopy print apart and drop together. |
 | Ready-made tracks | Twelve finished tracks, from a small oval to a city loop and a jump over the road. `backend/tests/sets.py` lays them out and writes `shared/sets.json`; a test checks that each closes, suits a normal car and prints on a small printer. |
 | Road styles | Hidden for now: the styles and the Big Gate (TR24) are not offered, but older projects that use them still open and can be changed back. City, Race and Dragon, for one piece or the whole track. Every track piece has them: lines and shapes 0.4 mm deep in the road, and trim on and outside the walls. The Big Gate adds a dragon's mouth, a start arch or a skyline to drive through; its face prints lying down and drops into the base. Colours are only on screen: each part is one body, so paint it or change filament. |
 | Joints, still missing | Garages with different compartment sizes, tracks to garages or stacked towers, and an adapter to other brands' track. |
@@ -107,6 +108,9 @@ template JSON + settings -> generator -> path + section -> sweep -> solid
   Each part stands on pegs of the same part one turn lower, so taller means more copies.
 - `backend/studio/roadhouse.py`: the drive-through buildings. Their lettering, figures and
   decorations are drawn in `art.json`, which both engines read.
+- `backend/studio/giants.py`: the giant buildings. Each part knows how it lies on the print bed
+  and from where it goes in. Letters are outlines of Lilita One (`letters.json`, licence in
+  `LILITA-OFL.txt`).
 - `backend/studio/themes.py`: the road styles, added to any finished track piece. They are
   placed by distance along the road, so the parts of a split piece match up.
 - `backend/studio/gate.py`: the Big Gate, a layered relief on a straight piece of road.

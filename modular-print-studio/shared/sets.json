@@ -4,8 +4,8 @@
   "name": "Sky jump",
   "text": "Jump over the road, then drive under your own jump",
   "pieces": 13,
-  "grams": 380,
-  "roads": "M22.4 22.0L49.6 22.0M36.7 18.3L36.7 25.7M49.6 22.0L50.5 21.9L51.4 21.8L52.2 21.5L53.0 21.1L53.8 20.6L54.4 20.0L55.0 19.3L55.5 18.6L55.9 17.8L56.2 16.9L56.4 16.0L56.4 15.1M56.4 15.1L56.4 10.9M56.4 10.9L56.4 10.0L56.2 9.1L55.9 8.2L55.5 7.4L55.0 6.7L54.4 6.0L53.8 5.4L53.0 4.9L52.2 4.5L51.4 4.2L50.5 4.1L49.6 4.0M49.6 4.0L43.6 4.0M43.6 4.0L42.7 4.1L41.8 4.2L41.0 4.5L40.2 4.9L39.4 5.4L38.7 6.0L38.1 6.7L37.6 7.4L37.3 8.2L37.0 9.1L36.8 10.0L36.7 10.9M36.7 10.9L36.7 18.3M36.7 25.7L36.7 33.1M29.9 40.0L30.8 39.9L31.6 39.8L32.5 39.5L33.3 39.1L34.0 38.6L34.7 38.0L35.3 37.3L35.8 36.6L36.2 35.8L36.5 34.9L36.7 34.0L36.7 33.1M29.9 40.0L22.4 40.0M15.6 33.1L15.6 34.0L15.8 34.9L16.1 35.8L16.5 36.6L17.0 37.3L17.6 38.0L18.2 38.6L19.0 39.1L19.8 39.5L20.6 39.8L21.5 39.9L22.4 40.0M15.6 33.1L15.6 28.9M22.4 22.0L21.5 22.1L20.6 22.2L19.8 22.5L19.0 22.9L18.2 23.4L17.6 24.0L17.0 24.7L16.5 25.4L16.1 26.2L15.8 27.1L15.6 28.0L15.6 28.9",
+  "grams": 400,
+  "roads": "M22.3 22.0L49.7 22.0M36.7 18.2L36.7 25.8M49.7 22.0L50.6 21.9L51.4 21.8L52.3 21.5L53.1 21.1L53.8 20.6L54.5 20.0L55.1 19.3L55.6 18.6L56.0 17.8L56.3 16.9L56.5 16.0L56.5 15.1M56.5 15.1L56.5 10.9M56.5 10.9L56.5 10.0L56.3 9.1L56.0 8.2L55.6 7.4L55.1 6.7L54.5 6.0L53.8 5.4L53.1 4.9L52.3 4.5L51.4 4.2L50.6 4.1L49.7 4.0M49.7 4.0L43.6 4.0M43.6 4.0L42.7 4.1L41.8 4.2L41.0 4.5L40.2 4.9L39.4 5.4L38.7 6.0L38.1 6.7L37.6 7.4L37.3 8.2L37.0 9.1L36.8 10.0L36.7 10.9M36.7 10.9L36.7 18.2M36.7 25.8L36.7 33.1M29.9 40.0L30.8 39.9L31.6 39.8L32.5 39.5L33.3 39.1L34.0 38.6L34.7 38.0L35.3 37.3L35.8 36.6L36.2 35.8L36.5 34.9L36.7 34.0L36.7 33.1M29.9 40.0L22.3 40.0M15.5 33.1L15.5 34.0L15.7 34.9L16.0 35.8L16.4 36.6L16.9 37.3L17.5 38.0L18.2 38.6L18.9 39.1L19.7 39.5L20.6 39.8L21.4 39.9L22.3 40.0M15.5 33.1L15.5 28.9M22.3 22.0L21.4 22.1L20.6 22.2L19.7 22.5L18.9 22.9L18.2 23.4L17.5 24.0L16.9 24.7L16.4 25.4L16.0 26.2L15.7 27.1L15.5 28.0L15.5 28.9",
   "blocks": "",
   "modules": [
    {
@@ -17,7 +17,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -36,10 +36,10 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 317.0,
+     "x": 319.0,
      "y": 0.0,
      "z": 0,
      "rotation": 0.0
@@ -54,10 +54,10 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 397.0,
+     "x": 399.0,
      "y": 80.0,
      "z": 0,
      "rotation": 90.0
@@ -73,10 +73,10 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 397.0,
+     "x": 399.0,
      "y": 130.0,
      "z": 0,
      "rotation": 90.0
@@ -87,14 +87,14 @@
     "template_version": "1.0",
     "params": {
      "theme": "plain",
-     "length": 70,
+     "length": 71,
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 317.0,
+     "x": 319.0,
      "y": 210.0,
      "z": 0,
      "rotation": 180.0
@@ -110,10 +110,10 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 247.0,
+     "x": 248.0,
      "y": 210.0,
      "z": 0,
      "rotation": 180.0
@@ -124,14 +124,14 @@
     "template_version": "1.0",
     "params": {
      "theme": "plain",
-     "length": 87,
+     "length": 86,
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 167.0,
+     "x": 168.0,
      "y": 130.0,
      "z": 0,
      "rotation": 270.0
@@ -142,15 +142,15 @@
     "template_version": "1.0",
     "params": {
      "theme": "plain",
-     "length": 87,
+     "length": 86,
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 167.0,
-     "y": -43.0,
+     "x": 168.0,
+     "y": -44.0,
      "z": 0,
      "rotation": 270.0
     }
@@ -165,10 +165,10 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 87.0,
+     "x": 88.0,
      "y": -210.0,
      "z": 0,
      "rotation": 0.0
@@ -179,15 +179,15 @@
     "template_version": "1.0",
     "params": {
      "theme": "plain",
-     "length": 87,
+     "length": 88,
      "decoration": "checkered",
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 87.0,
+     "x": 88.0,
      "y": -210.0,
      "z": 0,
      "rotation": 180.0
@@ -203,7 +203,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -80.0,
@@ -221,7 +221,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -80.0,
@@ -240,7 +240,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -256,7 +256,7 @@
   "name": "Flyover",
   "text": "Climb round and cross over the road below",
   "pieces": 11,
-  "grams": 900,
+  "grams": 940,
   "roads": "M30.7 22.0L41.2 22.0M36.0 16.8L36.0 27.2M41.2 22.0L45.0 22.0M45.0 22.0L46.2 21.9L47.3 21.7L48.4 21.3L49.5 20.8L50.5 20.1L51.4 19.4L52.1 18.5L52.8 17.5L53.3 16.4L53.7 15.3L53.9 14.2L54.0 13.0M54.0 13.0L53.9 11.8L53.7 10.7L53.3 9.6L52.8 8.5L52.1 7.5L51.4 6.6L50.5 5.9L49.5 5.2L48.4 4.7L47.3 4.3L46.2 4.1L45.0 4.0M45.0 4.0L43.8 4.1L42.7 4.3L41.6 4.7L40.5 5.2L39.5 5.9L38.6 6.6L37.9 7.5L37.2 8.5L36.7 9.6L36.3 10.7L36.1 11.8L36.0 13.0M36.0 13.0L36.0 16.7M36.0 27.2L36.0 31.0M27.0 40.0L28.2 39.9L29.3 39.7L30.4 39.3L31.5 38.8L32.5 38.1L33.4 37.4L34.1 36.5L34.8 35.5L35.3 34.4L35.7 33.3L35.9 32.2L36.0 31.0M18.0 31.0L18.1 32.2L18.3 33.3L18.7 34.4L19.2 35.5L19.9 36.5L20.6 37.4L21.5 38.1L22.5 38.8L23.6 39.3L24.7 39.7L25.8 39.9L27.0 40.0M27.0 22.0L25.8 22.1L24.7 22.3L23.6 22.7L22.5 23.2L21.5 23.9L20.6 24.6L19.9 25.5L19.2 26.5L18.7 27.6L18.3 28.7L18.1 29.8L18.0 31.0M27.0 22.0L30.8 22.0",
   "blocks": "",
   "modules": [
@@ -269,7 +269,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -287,7 +287,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 140.0,
@@ -307,7 +307,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 190.0,
@@ -327,7 +327,7 @@
      "elevation": 15,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 310.0,
@@ -347,7 +347,7 @@
      "elevation": 30,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 190.0,
@@ -365,7 +365,7 @@
      "elevation": 45,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 70.0,
@@ -383,7 +383,7 @@
      "elevation": 45,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 70.0,
@@ -403,7 +403,7 @@
      "elevation": 30,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -50.0,
@@ -423,7 +423,7 @@
      "elevation": 15,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -170.0,
@@ -443,7 +443,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -50.0,
@@ -461,7 +461,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -50.0,
@@ -475,34 +475,26 @@
  {
   "id": "city",
   "name": "Big city",
-  "text": "Six buildings to drive through on one loop",
-  "pieces": 14,
-  "grams": 1150,
-  "roads": "M24.2 36.4L33.4 36.4M33.4 36.4L38.6 36.4M38.6 36.4L47.8 36.4M47.8 36.4L48.4 36.4L49.1 36.2L49.8 36.0L50.4 35.7L50.9 35.3L51.5 34.9L51.9 34.4L52.3 33.8L52.6 33.2L52.8 32.5L52.9 31.9L53.0 31.2M53.0 31.2L53.0 26.0M53.0 26.0L53.0 22.0M53.0 22.0L52.9 21.4L52.8 20.7L52.6 20.0L52.3 19.4L51.9 18.9L51.5 18.3L50.9 17.9L50.4 17.5L49.8 17.2L49.1 17.0L48.4 16.9L47.8 16.8M47.8 16.8L38.2 16.8M38.2 16.8L33.4 16.8M33.4 16.8L24.2 16.8M24.2 16.8L23.6 16.9L22.9 17.0L22.2 17.2L21.6 17.5L21.1 17.9L20.5 18.3L20.1 18.9L19.7 19.4L19.4 20.0L19.2 20.7L19.1 21.4L19.0 22.0M19.0 22.0L19.0 31.2M19.0 31.2L19.1 31.9L19.2 32.5L19.4 33.2L19.7 33.8L20.1 34.4L20.5 34.9L21.1 35.3L21.6 35.7L22.2 36.0L22.9 36.2L23.6 36.4L24.2 36.4M43.0 13.8L43.0 11.2M46.6 7.6L46.5 6.7L46.1 5.8L45.5 5.1L44.8 4.5L43.9 4.1L43.0 4.0L42.1 4.1L41.2 4.5L40.4 5.1L39.9 5.8L39.5 6.7L39.4 7.6L39.5 8.5L39.9 9.4L40.4 10.1L41.2 10.7L42.1 11.1L43.0 11.2L43.9 11.1L44.8 10.7L45.5 10.1L46.1 9.4L46.5 8.5L46.6 7.6",
-  "blocks": "M25.2 40.0L32.4 40.0L32.4 32.8L25.2 32.8ZM39.6 40.0L46.8 40.0L46.8 32.8L39.6 32.8ZM49.4 32.2L56.6 32.2L56.6 25.0L49.4 25.0ZM39.4 19.4L46.6 19.4L46.6 12.2L39.4 12.2ZM25.2 20.4L32.4 20.4L32.4 13.2L25.2 13.2ZM15.4 30.2L22.6 30.2L22.6 23.0L15.4 23.0Z",
+  "text": "Six giant things to drive through on one loop",
+  "pieces": 13,
+  "grams": 1520,
+  "roads": "M25.2 36.3L33.3 36.3M33.3 36.3L38.7 36.3M38.7 36.3L46.8 36.3M46.8 36.3L47.5 36.2L48.2 36.1L48.8 35.9L49.5 35.6L50.1 35.2L50.6 34.7L51.1 34.2L51.5 33.6L51.8 33.0L52.0 32.3L52.1 31.6L52.2 30.9M52.2 30.9L52.2 22.8M52.2 22.8L52.1 22.1L52.0 21.4L51.8 20.8L51.5 20.1L51.1 19.5L50.6 19.0L50.1 18.5L49.5 18.1L48.8 17.8L48.2 17.6L47.5 17.5L46.8 17.4M46.8 17.4L38.7 17.4M38.7 17.4L33.3 17.4M33.3 17.4L25.2 17.4M25.2 17.4L24.5 17.5L23.8 17.6L23.2 17.8L22.5 18.1L21.9 18.5L21.4 19.0L20.9 19.5L20.5 20.1L20.2 20.8L20.0 21.4L19.9 22.1L19.8 22.8M19.8 22.8L19.8 30.9M19.8 30.9L19.9 31.6L20.0 32.3L20.2 33.0L20.5 33.6L20.9 34.2L21.4 34.7L21.9 35.2L22.5 35.6L23.2 35.9L23.8 36.1L24.5 36.2L25.2 36.3M42.7 14.2L42.7 11.4M46.4 7.7L46.3 6.7L45.9 5.9L45.4 5.1L44.6 4.5L43.7 4.1L42.7 4.0L41.8 4.1L40.9 4.5L40.1 5.1L39.5 5.9L39.2 6.7L39.0 7.7L39.2 8.7L39.5 9.6L40.1 10.3L40.9 10.9L41.8 11.3L42.7 11.4L43.7 11.3L44.6 10.9L45.4 10.3L45.9 9.6L46.3 8.7L46.4 7.7",
+  "blocks": "M25.6 40.0L33.0 40.0L33.0 32.6L25.6 32.6ZM39.0 40.0L46.4 40.0L46.4 32.6L39.0 32.6ZM48.5 30.6L55.9 30.6L55.9 23.2L48.5 23.2ZM39.0 20.1L46.4 20.1L46.4 12.6L39.0 12.6ZM25.6 21.1L33.0 21.1L33.0 13.7L25.6 13.7ZM16.1 30.6L23.5 30.6L23.5 23.2L16.1 23.2Z",
   "modules": [
    {
-    "template_id": "TR30",
+    "template_id": "TR41",
     "template_version": "1.0",
     "params": {
      "sign": "GAS",
-     "building": "canopy",
+     "shape": "pumps",
      "lanes": 1,
      "side_roads": "none",
-     "equipment": "pumps",
-     "topper": "bolt",
-     "decor": "stripes",
-     "roof": "flat",
-     "crest": "none",
-     "windows": "square",
-     "upstairs": 0,
      "colors": "red",
-     "length": 140,
-     "clear_height": 45,
-     "island": 16,
+     "clear_height": 50,
+     "island": 18,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -520,40 +512,32 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 140.0,
+     "x": 120.0,
      "y": 0.0,
      "z": 0,
      "rotation": 0.0
     }
    },
    {
-    "template_id": "TR31",
+    "template_id": "TR40",
     "template_version": "1.0",
     "params": {
      "sign": "CAR WASH",
-     "building": "hall",
+     "shape": "wave",
      "lanes": 1,
      "side_roads": "none",
-     "equipment": "brushes",
-     "topper": "drop",
-     "decor": "waves",
-     "roof": "rounded",
-     "crest": "wave",
-     "windows": "round",
-     "upstairs": 0,
      "colors": "blue",
-     "length": 140,
      "clear_height": 50,
-     "island": 16,
+     "island": 18,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 220.0,
+     "x": 200.0,
      "y": 0.0,
      "z": 0,
      "rotation": 0.0
@@ -569,64 +553,38 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 360.0,
+     "x": 320.0,
      "y": 0.0,
      "z": 0,
      "rotation": 0.0
     }
    },
    {
-    "template_id": "TR35",
+    "template_id": "TR42",
     "template_version": "1.0",
     "params": {
      "sign": "TOLL",
-     "building": "canopy",
+     "shape": "lights",
      "lanes": 1,
      "side_roads": "none",
-     "equipment": "booths",
-     "topper": "star",
-     "decor": "checks",
-     "roof": "flat",
-     "crest": "none",
-     "windows": "square",
-     "upstairs": 0,
-     "colors": "classic",
-     "length": 80,
-     "clear_height": 45,
-     "island": 16,
+     "colors": "yellow",
+     "clear_height": 50,
+     "island": 18,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 440.0,
+     "x": 400.0,
      "y": 80.0,
      "z": 0,
      "rotation": 90.0
     }
    },
    {
-    "template_id": "TR03",
-    "template_version": "1.0",
-    "params": {
-     "theme": "plain",
-     "length": 60,
-     "elevation": 0,
-     "width": 60,
-     "wall_height": 8,
-     "wall_thickness": 2.4
-    },
-    "pose": {
-     "x": 440.0,
-     "y": 160.0,
-     "z": 0,
-     "rotation": 90.0
-    }
-   },
-   {
     "template_id": "TR05",
     "template_version": "1.0",
     "params": {
@@ -636,41 +594,33 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 440.0,
-     "y": 220.0,
+     "x": 400.0,
+     "y": 200.0,
      "z": 0,
      "rotation": 90.0
     }
    },
    {
-    "template_id": "TR32",
+    "template_id": "TR37",
     "template_version": "1.0",
     "params": {
      "sign": "DINER",
-     "building": "hall",
+     "shape": "burger",
      "lanes": 1,
      "side_roads": "right",
-     "equipment": "nothing",
-     "topper": "burger",
-     "decor": "checks",
-     "roof": "stepped",
-     "crest": "arch",
-     "windows": "round",
-     "upstairs": 0,
-     "colors": "yellow",
-     "length": 146,
+     "colors": "red",
      "clear_height": 50,
-     "island": 16,
+     "island": 18,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 360.0,
-     "y": 300.0,
+     "x": 320.0,
+     "y": 280.0,
      "z": 0,
      "rotation": 180.0
     }
@@ -680,45 +630,37 @@
     "template_version": "1.0",
     "params": {
      "theme": "plain",
-     "length": 74,
+     "length": 80,
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 214.0,
-     "y": 300.0,
+     "x": 200.0,
+     "y": 280.0,
      "z": 0,
      "rotation": 180.0
     }
    },
    {
-    "template_id": "TR33",
+    "template_id": "TR38",
     "template_version": "1.0",
     "params": {
-     "sign": "REPAIR",
-     "building": "hall",
+     "sign": "TURBO",
+     "shape": "engine",
      "lanes": 1,
      "side_roads": "none",
-     "equipment": "tires",
-     "topper": "wheel",
-     "decor": "zigzag",
-     "roof": "sawtooth",
-     "crest": "none",
-     "windows": "slanted",
-     "upstairs": 0,
-     "colors": "green",
-     "length": 140,
+     "colors": "red",
      "clear_height": 50,
-     "island": 16,
+     "island": 18,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 140.0,
-     "y": 300.0,
+     "x": 120.0,
+     "y": 280.0,
      "z": 0,
      "rotation": 180.0
     }
@@ -733,41 +675,33 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
-     "y": 300.0,
+     "y": 280.0,
      "z": 0,
      "rotation": 180.0
     }
    },
    {
-    "template_id": "TR34",
+    "template_id": "TR39",
     "template_version": "1.0",
     "params": {
-     "sign": "FIRE",
-     "building": "hall",
+     "sign": "",
+     "shape": "hydrant",
      "lanes": 1,
      "side_roads": "none",
-     "equipment": "nothing",
-     "topper": "flame",
-     "decor": "flames",
-     "roof": "rounded",
-     "crest": "arch",
-     "windows": "tall",
-     "upstairs": 1,
      "colors": "red",
-     "length": 140,
      "clear_height": 50,
-     "island": 16,
+     "island": 18,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -80.0,
-     "y": 220.0,
+     "y": 200.0,
      "z": 0,
      "rotation": 270.0
     }
@@ -782,7 +716,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -80.0,
@@ -799,11 +733,11 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 287.0,
-     "y": 346.0,
+     "x": 260.0,
+     "y": 328.0,
      "z": 0,
      "rotation": 90.0
     }
@@ -815,7 +749,7 @@
   "name": "Grand prix",
   "text": "Banked corners, a hill and a chicane",
   "pieces": 8,
-  "grams": 500,
+  "grams": 520,
   "roads": "M17.2 35.2L30.4 35.2M30.4 35.2L54.8 35.2M54.8 35.2L56.5 35.1L58.2 34.7L59.9 34.2L61.4 33.4L62.8 32.5L64.1 31.3L65.3 30.0L66.2 28.6L67.0 27.0L67.6 25.4L67.9 23.7L68.0 22.0M68.0 22.0L67.9 20.3L67.6 18.6L67.0 17.0L66.2 15.4L65.3 14.0L64.1 12.7L62.8 11.5L61.4 10.6L59.9 9.8L58.2 9.3L56.5 8.9L54.8 8.8M54.8 8.8L32.2 8.8M32.2 8.8L17.2 8.8M17.2 8.8L15.5 8.9L13.8 9.3L12.1 9.8L10.6 10.6L9.2 11.5L7.9 12.7L6.7 14.0L5.8 15.4L5.0 17.0L4.4 18.6L4.1 20.3L4.0 22.0M4.0 22.0L4.1 23.7L4.4 25.4L5.0 27.0L5.8 28.6L6.7 30.0L7.9 31.3L9.2 32.5L10.6 33.4L12.1 34.2L13.8 34.7L15.5 35.1L17.2 35.2",
   "blocks": "",
   "modules": [
@@ -829,7 +763,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -848,7 +782,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 140.0,
@@ -868,7 +802,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 400.0,
@@ -888,7 +822,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 540.0,
@@ -907,7 +841,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 400.0,
@@ -925,7 +859,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 160.0,
@@ -945,7 +879,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -965,7 +899,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -140.0,
@@ -981,7 +915,7 @@
   "name": "Mountain pass",
   "text": "Wind up, dip and roll back down",
   "pieces": 7,
-  "grams": 580,
+  "grams": 600,
   "roads": "M17.9 35.9L38.8 35.9M38.8 35.9L54.1 35.9M54.1 35.9L55.9 35.8L57.7 35.4L59.4 34.9L61.0 34.0L62.6 33.0L63.9 31.8L65.1 30.5L66.1 29.0L66.9 27.3L67.5 25.6L67.9 23.8L68.0 22.0M68.0 22.0L67.9 20.2L67.5 18.4L66.9 16.7L66.1 15.0L65.1 13.5L63.9 12.2L62.6 11.0L61.0 10.0L59.4 9.1L57.7 8.6L55.9 8.2L54.1 8.1M54.1 8.1L17.9 8.1M4.0 22.0L4.1 20.2L4.5 18.4L5.1 16.7L5.9 15.0L6.9 13.5L8.1 12.2L9.4 11.0L11.0 10.0L12.6 9.1L14.3 8.6L16.1 8.2L17.9 8.1M17.9 35.9L16.1 35.8L14.3 35.4L12.6 34.9L11.0 34.0L9.4 33.0L8.1 31.8L6.9 30.5L5.9 29.0L5.1 27.3L4.5 25.6L4.1 23.8L4.0 22.0",
   "blocks": "",
   "modules": [
@@ -995,7 +929,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1013,7 +947,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 150.0,
@@ -1033,7 +967,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 260.0,
@@ -1053,7 +987,7 @@
      "elevation": 20,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 360.0,
@@ -1072,7 +1006,7 @@
      "elevation": 40,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 260.0,
@@ -1092,7 +1026,7 @@
      "elevation": 20,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -100.0,
@@ -1112,7 +1046,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1128,7 +1062,7 @@
   "name": "Wall ride",
   "text": "Round and round, up on the walls",
   "pieces": 4,
-  "grams": 420,
+  "grams": 440,
   "roads": "M24.8 40.0L47.2 40.0M47.2 40.0L51.9 39.4L56.2 37.6L60.0 34.7L62.8 31.0L64.6 26.7L65.2 22.0L64.6 17.3L62.8 13.0L60.0 9.3L56.3 6.4L51.9 4.6L47.2 4.0M47.3 4.0L24.8 4.0M24.8 4.0L20.1 4.6L15.8 6.4L12.0 9.3L9.2 13.0L7.4 17.3L6.8 22.0L7.4 26.7L9.2 31.0L12.0 34.7L15.7 37.6L20.1 39.4L24.7 40.0",
   "blocks": "",
   "modules": [
@@ -1142,7 +1076,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1161,7 +1095,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 150.0,
@@ -1179,7 +1113,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 150.0,
@@ -1198,7 +1132,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1214,7 +1148,7 @@
   "name": "Figure eight",
   "text": "Climb, cross a bridge and wind down",
   "pieces": 8,
-  "grams": 630,
+  "grams": 660,
   "roads": "M27.0 22.0L45.0 22.0M45.0 22.0L46.2 21.9L47.3 21.7L48.4 21.3L49.5 20.8L50.5 20.1L51.4 19.4L52.1 18.5L52.8 17.5L53.3 16.4L53.7 15.3L53.9 14.2L54.0 13.0M54.0 13.0L53.9 11.8L53.7 10.7L53.3 9.6L52.8 8.5L52.1 7.5L51.4 6.6L50.5 5.9L49.5 5.2L48.4 4.7L47.3 4.3L46.2 4.1L45.0 4.0M45.0 4.0L43.8 4.1L42.7 4.3L41.6 4.7L40.5 5.2L39.5 5.9L38.6 6.6L37.9 7.5L37.2 8.5L36.7 9.6L36.3 10.7L36.1 11.8L36.0 13.0M36.0 13.0L36.0 31.0M27.0 40.0L28.2 39.9L29.3 39.7L30.4 39.3L31.5 38.8L32.5 38.1L33.4 37.4L34.1 36.5L34.8 35.5L35.3 34.4L35.7 33.3L35.9 32.2L36.0 31.0M18.0 31.0L18.1 32.2L18.3 33.3L18.7 34.4L19.2 35.5L19.9 36.5L20.6 37.4L21.5 38.1L22.5 38.8L23.6 39.3L24.7 39.7L25.8 39.9L27.0 40.0M27.0 22.0L25.8 22.1L24.7 22.3L23.6 22.7L22.5 23.2L21.5 23.9L20.6 24.6L19.9 25.5L19.2 26.5L18.7 27.6L18.3 28.7L18.1 29.8L18.0 31.0",
   "blocks": "",
   "modules": [
@@ -1227,7 +1161,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1247,7 +1181,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 170.0,
@@ -1267,7 +1201,7 @@
      "elevation": 15,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 255.0,
@@ -1287,7 +1221,7 @@
      "elevation": 30,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 170.0,
@@ -1305,7 +1239,7 @@
      "height": 45,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 85.0,
@@ -1325,7 +1259,7 @@
      "elevation": 30,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1345,7 +1279,7 @@
      "elevation": 15,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -85.0,
@@ -1365,7 +1299,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1379,34 +1313,26 @@
  {
   "id": "town",
   "name": "Main street",
-  "text": "A loop through a gas station and a car wash",
+  "text": "A loop past giant pumps and under a wave",
   "pieces": 8,
-  "grams": 440,
-  "roads": "M22.7 32.7L41.3 32.7M41.3 32.7L49.3 32.7M49.3 32.7L50.7 32.6L52.1 32.3L53.4 31.9L54.7 31.2L55.8 30.5L56.9 29.5L57.8 28.5L58.6 27.3L59.2 26.1L59.6 24.8L59.9 23.4L60.0 22.0M60.0 22.0L59.9 20.6L59.6 19.2L59.2 17.9L58.6 16.7L57.8 15.5L56.9 14.5L55.8 13.5L54.7 12.8L53.4 12.1L52.1 11.7L50.7 11.4L49.3 11.3M49.3 11.3L30.7 11.3M30.7 11.3L22.7 11.3M22.7 11.3L21.3 11.4L19.9 11.7L18.6 12.1L17.3 12.8L16.2 13.5L15.1 14.5L14.2 15.5L13.4 16.7L12.8 17.9L12.4 19.2L12.1 20.6L12.0 22.0M12.0 22.0L12.1 23.4L12.4 24.8L12.8 26.1L13.4 27.3L14.2 28.5L15.1 29.5L16.2 30.5L17.3 31.2L18.6 31.9L19.9 32.3L21.3 32.6L22.7 32.7",
+  "grams": 570,
+  "roads": "M24.0 32.7L40.0 32.7M40.0 32.7L48.0 32.7M48.0 32.7L49.4 32.6L50.8 32.3L52.1 31.9L53.3 31.2L54.5 30.5L55.5 29.5L56.5 28.5L57.2 27.3L57.9 26.1L58.3 24.8L58.6 23.4L58.7 22.0M58.7 22.0L58.6 20.6L58.3 19.2L57.9 17.9L57.2 16.7L56.5 15.5L55.5 14.5L54.5 13.5L53.3 12.8L52.1 12.1L50.8 11.7L49.4 11.4L48.0 11.3M48.0 11.3L32.0 11.3M32.0 11.3L24.0 11.3M24.0 11.3L22.6 11.4L21.2 11.7L19.9 12.1L18.7 12.8L17.5 13.5L16.5 14.5L15.5 15.5L14.8 16.7L14.1 17.9L13.7 19.2L13.4 20.6L13.3 22.0M13.3 22.0L13.4 23.4L13.7 24.8L14.1 26.1L14.8 27.3L15.5 28.5L16.5 29.5L17.5 30.5L18.7 31.2L19.9 31.9L21.2 32.3L22.6 32.6L24.0 32.7",
   "blocks": "M24.7 40.0L39.3 40.0L39.3 25.3L24.7 25.3ZM32.7 18.7L47.3 18.7L47.3 4.0L32.7 4.0Z",
   "modules": [
    {
-    "template_id": "TR30",
+    "template_id": "TR41",
     "template_version": "1.0",
     "params": {
      "sign": "GAS",
-     "building": "canopy",
+     "shape": "pumps",
      "lanes": 1,
      "side_roads": "none",
-     "equipment": "pumps",
-     "topper": "bolt",
-     "decor": "stripes",
-     "roof": "flat",
-     "crest": "none",
-     "windows": "square",
-     "upstairs": 0,
      "colors": "red",
-     "length": 140,
-     "clear_height": 45,
-     "island": 16,
+     "clear_height": 50,
+     "island": 18,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1424,10 +1350,10 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 140.0,
+     "x": 120.0,
      "y": 0.0,
      "z": 0,
      "rotation": 0.0
@@ -1443,10 +1369,10 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 200.0,
+     "x": 180.0,
      "y": 0.0,
      "z": 0,
      "rotation": 0.0
@@ -1462,40 +1388,32 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 280.0,
+     "x": 260.0,
      "y": 80.0,
      "z": 0,
      "rotation": 90.0
     }
    },
    {
-    "template_id": "TR31",
+    "template_id": "TR40",
     "template_version": "1.0",
     "params": {
      "sign": "CAR WASH",
-     "building": "hall",
+     "shape": "wave",
      "lanes": 1,
      "side_roads": "none",
-     "equipment": "brushes",
-     "topper": "drop",
-     "decor": "waves",
-     "roof": "rounded",
-     "crest": "wave",
-     "windows": "round",
-     "upstairs": 0,
      "colors": "blue",
-     "length": 140,
      "clear_height": 50,
-     "island": 16,
+     "island": 18,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 200.0,
+     "x": 180.0,
      "y": 160.0,
      "z": 0,
      "rotation": 180.0
@@ -1510,7 +1428,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 60.0,
@@ -1529,7 +1447,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1548,7 +1466,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -80.0,
@@ -1564,7 +1482,7 @@
   "name": "Tower run",
   "text": "Up a parking tower and down a ramp",
   "pieces": 4,
-  "grams": 630,
+  "grams": 660,
   "roads": "M39.2 17.1L60.3 17.1M60.3 17.1L59.0 17.2L57.8 17.7L56.8 18.5L56.0 19.5L55.5 20.7L55.3 22.0L55.5 23.3L56.0 24.5L56.8 25.5L57.8 26.3L59.0 26.8L60.3 26.9M18.1 26.9L60.3 26.9M18.1 26.9L4.0 26.9",
   "blocks": "M52.5 29.7L68.0 29.7L68.0 14.3L52.5 14.3Z",
   "modules": [
@@ -1577,7 +1495,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1596,10 +1514,10 @@
      "bay_length": 80,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 262.4,
+     "x": 264.0,
      "y": 40.0,
      "z": 0,
      "rotation": 270.0
@@ -1615,7 +1533,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -150.0,
@@ -1634,7 +1552,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -150.0,
@@ -1650,8 +1568,8 @@
   "name": "There and back",
   "text": "Three turnarounds around a roundabout",
   "pieces": 7,
-  "grams": 420,
-  "roads": "M55.6 8.7L58.7 8.7M67.3 8.7L67.2 7.6L66.7 6.5L66.1 5.6L65.2 5.0L64.1 4.5L63.0 4.4L61.9 4.5L60.9 5.0L60.0 5.6L59.3 6.5L58.9 7.6L58.7 8.7L58.9 9.8L59.3 10.8L60.0 11.7L60.9 12.4L61.9 12.8L63.0 13.0L64.1 12.8L65.2 12.4L66.1 11.7L66.7 10.8L67.2 9.8L67.3 8.7M55.6 8.7L43.9 8.7M43.9 8.7L40.7 8.7M28.1 8.7L31.3 8.7M36.0 16.6L36.0 13.4M40.7 8.7L40.5 7.5L40.1 6.3L39.3 5.4L38.3 4.6L37.2 4.2L36.0 4.0L34.8 4.2L33.7 4.6L32.7 5.4L31.9 6.3L31.5 7.5L31.3 8.7L31.5 9.9L31.9 11.0L32.7 12.0L33.7 12.7L34.8 13.2L36.0 13.4L37.2 13.2L38.3 12.7L39.3 12.0L40.1 11.0L40.5 9.9L40.7 8.7M28.1 8.7L16.4 8.7M16.4 8.7L13.3 8.7M13.3 8.7L13.1 7.6L12.7 6.5L12.0 5.6L11.1 5.0L10.1 4.5L9.0 4.4L7.9 4.5L6.8 5.0L5.9 5.6L5.3 6.5L4.8 7.6L4.7 8.7L4.8 9.8L5.3 10.8L5.9 11.7L6.8 12.4L7.9 12.8L9.0 13.0L10.1 12.8L11.1 12.4L12.0 11.7L12.7 10.8L13.1 9.8L13.3 8.7M36.0 16.6L36.0 28.3M36.0 28.3L36.0 31.4M40.3 35.7L40.1 34.6L39.7 33.6L39.0 32.7L38.1 32.0L37.1 31.6L36.0 31.4L34.9 31.6L33.9 32.0L33.0 32.7L32.3 33.6L31.9 34.6L31.7 35.7L31.9 36.8L32.3 37.9L33.0 38.7L33.9 39.4L34.9 39.9L36.0 40.0L37.1 39.9L38.1 39.4L39.0 38.7L39.7 37.9L40.1 36.8L40.3 35.7",
+  "grams": 430,
+  "roads": "M55.6 8.7L58.8 8.7M67.3 8.7L67.2 7.6L66.8 6.5L66.1 5.6L65.2 5.0L64.2 4.5L63.1 4.4L61.9 4.5L60.9 5.0L60.0 5.6L59.3 6.5L58.9 7.6L58.8 8.7L58.9 9.8L59.3 10.8L60.0 11.7L60.9 12.4L61.9 12.8L63.1 12.9L64.2 12.8L65.2 12.4L66.1 11.7L66.8 10.8L67.2 9.8L67.3 8.7M55.6 8.7L43.9 8.7M43.9 8.7L40.7 8.7M28.1 8.7L31.3 8.7M36.0 16.6L36.0 13.3M40.7 8.7L40.5 7.5L40.0 6.3L39.3 5.4L38.3 4.6L37.2 4.2L36.0 4.0L34.8 4.2L33.7 4.6L32.7 5.4L32.0 6.3L31.5 7.5L31.3 8.7L31.5 9.9L32.0 11.0L32.7 12.0L33.7 12.7L34.8 13.2L36.0 13.3L37.2 13.2L38.3 12.7L39.3 12.0L40.0 11.0L40.5 9.9L40.7 8.7M28.1 8.7L16.4 8.7M16.4 8.7L13.2 8.7M13.2 8.7L13.1 7.6L12.7 6.5L12.0 5.6L11.1 5.0L10.1 4.5L8.9 4.4L7.8 4.5L6.8 5.0L5.9 5.6L5.2 6.5L4.8 7.6L4.7 8.7L4.8 9.8L5.2 10.8L5.9 11.7L6.8 12.4L7.8 12.8L8.9 12.9L10.1 12.8L11.1 12.4L12.0 11.7L12.7 10.8L13.1 9.8L13.2 8.7M36.0 16.6L36.0 28.2M36.0 28.2L36.0 31.4M40.3 35.7L40.1 34.6L39.7 33.6L39.0 32.7L38.1 32.0L37.1 31.6L36.0 31.4L34.9 31.6L33.9 32.0L33.0 32.7L32.3 33.6L31.9 34.6L31.7 35.7L31.9 36.8L32.3 37.9L33.0 38.7L33.9 39.4L34.9 39.9L36.0 40.0L37.1 39.9L38.1 39.4L39.0 38.7L39.7 37.9L40.1 36.8L40.3 35.7",
   "blocks": "",
   "modules": [
    {
@@ -1662,7 +1580,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1680,7 +1598,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1698,7 +1616,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -150.0,
@@ -1716,7 +1634,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -353.303,
@@ -1733,7 +1651,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -503.303,
@@ -1751,7 +1669,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -251.6515,
@@ -1768,7 +1686,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -251.6515,
@@ -1784,8 +1702,8 @@
   "name": "Up and over",
   "text": "Climb, cross a bridge, come down",
   "pieces": 5,
-  "grams": 600,
-  "roads": "M4.0 22.0L8.9 22.0M8.9 22.0L28.6 22.0M28.6 22.0L41.7 22.0M61.4 22.0L41.7 22.0M61.4 22.0L68.0 22.0",
+  "grams": 630,
+  "roads": "M4.0 22.0L8.9 22.0M8.9 22.0L28.4 22.0M28.4 22.0L42.0 22.0M61.5 22.0L42.0 22.0M61.5 22.0L68.0 22.0",
   "blocks": "",
   "modules": [
    {
@@ -1797,7 +1715,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1816,7 +1734,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 75.0,
@@ -1830,11 +1748,11 @@
     "template_version": "1.0",
     "params": {
      "theme": "plain",
-     "length": 200,
+     "length": 210,
      "height": 60,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 375.0,
@@ -1853,10 +1771,10 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 875.0,
+     "x": 885.0,
      "y": 0.0,
      "z": 0,
      "rotation": 180.0
@@ -1872,10 +1790,10 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
-     "x": 875.0,
+     "x": 885.0,
      "y": 0.0,
      "z": 0,
      "rotation": 0.0
@@ -1902,7 +1820,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1921,7 +1839,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 100.0,
@@ -1940,7 +1858,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 180.0,
@@ -1958,7 +1876,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 100.0,
@@ -1977,7 +1895,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": 0.0,
@@ -1996,7 +1914,7 @@
      "elevation": 0,
      "width": 60,
      "wall_height": 8,
-     "wall_thickness": 2.4
+     "wall_thickness": 4
     },
     "pose": {
      "x": -80.0,

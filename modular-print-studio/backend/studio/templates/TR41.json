@@ -1,0 +1,127 @@
+{
+  "model_id": "TR41",
+  "name": "Giant Pump Station",
+  "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M4 13H32L37 7M7 13V33M29 13V33M3 33H33M12 33V21H24V33M14 24H22",
+    "filled": false
+  },
+  "version": "1.0",
+  "group": "Drive-through buildings",
+  "description": "Four big pumps carry a canopy with a tail fin.",
+  "generator": "giant",
+  "connection_standard": "MCS-3",
+  "parameters": {
+    "sign": {
+      "type": "text",
+      "label": "Name on the sign",
+      "default": "GAS",
+      "max_length": 16
+    },
+    "shape": {
+      "type": "choice",
+      "label": "Shape",
+      "default": "pumps",
+      "options": [
+        "burger",
+        "engine",
+        "hydrant",
+        "wave",
+        "pumps",
+        "lights"
+      ]
+    },
+    "lanes": {
+      "type": "number",
+      "label": "Lanes",
+      "default": 1,
+      "min": 1,
+      "max": 2,
+      "step": 1,
+      "unit": "count"
+    },
+    "side_roads": {
+      "type": "choice",
+      "label": "Side roads",
+      "default": "none",
+      "options": [
+        "none",
+        "left",
+        "right",
+        "both"
+      ]
+    },
+    "colors": {
+      "type": "choice",
+      "label": "Colours on screen",
+      "default": "red",
+      "options": [
+        "classic",
+        "red",
+        "blue",
+        "green",
+        "yellow",
+        "night"
+      ]
+    },
+    "clear_height": {
+      "type": "number",
+      "label": "Height for cars",
+      "default": 50,
+      "min": 40,
+      "max": 90,
+      "step": 1,
+      "unit": "mm"
+    },
+    "island": {
+      "type": "number",
+      "label": "Island width",
+      "default": 18,
+      "min": 18,
+      "max": 30,
+      "step": 1,
+      "unit": "mm",
+      "advanced": true
+    },
+    "width": {
+      "type": "number",
+      "label": "Track width",
+      "default": 60,
+      "min": 40,
+      "max": 120,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_height": {
+      "type": "number",
+      "label": "Side wall height",
+      "default": 8,
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_thickness": {
+      "type": "number",
+      "label": "Side wall thickness",
+      "default": 4,
+      "min": 1.2,
+      "max": 5,
+      "step": 0.2,
+      "unit": "mm",
+      "shared": true,
+      "advanced": true
+    }
+  },
+  "connections": {
+    "a": "standard_track",
+    "b": "standard_track"
+  },
+  "export_formats": [
+    "stl",
+    "3mf"
+  ]
+}

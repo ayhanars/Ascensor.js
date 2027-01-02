@@ -28,6 +28,10 @@ def extremes(t):
         for columns, rows in itertools.product(*[(v["min"], v["default"], v["max"]) for v in counts.values()]):
             yield {"columns": columns, "rows": rows}
         fixed = {"columns": 2, "rows": 3}
+    elif t["generator"] == "giant":
+        # Its own test covers what is on top; here, the sizes.
+        specs = {k: v for k, v in specs.items() if k in ("lanes", "width", "clear_height", "island")}
+        fixed = {"shape": t["parameters"]["shape"]["default"], "sign": "A1", "side_roads": "both"}
     elif t["generator"] == "roadhouse":
         # Its own test covers every look; here, the sizes.
         specs = {k: v for k, v in specs.items() if k in ("lanes", "length", "width", "clear_height", "island")}
@@ -104,8 +108,8 @@ def test_split_loses_and_adds_no_material(t):
 def test_connection_faces_match_the_standard(t):
     """Just inside each port the cross-section must equal a plain straight's."""
     module, solid = _build(t["model_id"], "1.0", ())
-    if t["generator"] == "roadhouse":
-        pytest.skip("wider than a track: test_roadhouse checks its roads")
+    if t["generator"] in ("roadhouse", "giant"):
+        pytest.skip("wider than a track: their own tests check the roads")
     for port in module.ports:
         # Move the port to the origin, facing +X.
         local = solid.translate((-port.x, -port.y, 0)).rotate((0, 0, -port.rotation))
@@ -300,7 +304,7 @@ def test_adjustable_straight_slides_and_carries_wheels(width, wall):
 def test_overlap_is_found_but_a_bridge_may_cross():
     assert codes(track(("TR01", {}, 0, 0, 0), ("TR01", {}, 75, -75, 90))) == {"overlap"}
     bridge, _ = build("TR15", "1.0", {})
-    middle_of_first_opening = bridge.split[0] - 13 - 35.4
+    middle_of_first_opening = bridge.split[0] - 13 - 37
     assert codes(track(("TR15", {}, 0, 0, 0), ("TR01", {}, middle_of_first_opening, -75, 90))) == set()
 
 

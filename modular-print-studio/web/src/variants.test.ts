@@ -3,7 +3,7 @@ import { build, compile, TEMPLATES } from './engine/design'
 import { scoped } from './engine/kernel'
 import { startEngine } from './engine/parity'
 import { emptyDesign } from './store'
-import { isRoadhouse, looks, paint, surprise } from './variants'
+import { isGiant, isRoadhouse, looks, paint, surprise, surpriseGiant } from './variants'
 
 startEngine()
 const houses = TEMPLATES.filter(isRoadhouse)
@@ -56,4 +56,22 @@ test('the road tower fits the smallest printer', () => {
   const design = { ...emptyDesign(), printer: { ...emptyDesign().printer, profile_id: 'bambu-lab-a1-mini' }, modules: [piece('PT03', { turns: 2 })] }
   const r = scoped(() => { const c = compile(design); return { ok: c.ok, issues: c.issues, capacity: c.capacity } }) // prettier-ignore
   expect(r).toEqual({ ok: true, issues: [], capacity: 8 })
+})
+
+test('giant buildings change shape and colours, but keep the road around them', () => {
+  for (const t of TEMPLATES.filter(isGiant)) {
+    let now = Object.fromEntries(Object.entries(t.parameters).map(([k, s]) => [k, s.default])) as Record<string, string | number>
+    const ends = (params: typeof now) => JSON.stringify(scoped(() => build(piece(t.model_id, params)).module.ports))
+    const before = ends({ ...now, lanes: 2, shape: 'burger' })
+    now = { ...now, lanes: 2, shape: 'burger' }
+    for (let i = 0; i < 4; i++) {
+      const next = surpriseGiant(t, now, true, random) as typeof now
+      expect([next.shape, next.colors]).not.toContain(now.shape)
+      expect(next.colors).not.toBe(now.colors)
+      expect(ends(next)).toBe(before)
+      now = next
+    }
+    const fixed = { ...now, shape: 'lights', lanes: 2 }
+    expect(surpriseGiant(t, fixed, true, random).shape).toBe('lights')
+  }
 })

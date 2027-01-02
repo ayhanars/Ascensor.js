@@ -41,7 +41,7 @@ export async function loadKernel(options?: { locateFile: () => string }): Promis
   kernel.setup()
   K = kernel
   // Every operation returns a new object that JavaScript can't collect.
-  const methods = ['translate', 'rotate', 'add', 'subtract', 'intersect', 'project', 'hull', 'simplify', 'decompose', 'trimByPlane', 'offset'] as const
+  const methods = ['translate', 'rotate', 'add', 'subtract', 'intersect', 'project', 'hull', 'simplify', 'decompose', 'trimByPlane', 'offset', 'slice', 'scale', 'mirror'] as const
   for (const Class of [K.Manifold, K.CrossSection]) {
     const proto = Class.prototype as unknown as Record<string, (...a: unknown[]) => unknown>
     for (const name of methods) {
@@ -63,6 +63,10 @@ export function flat(outlines: Vec2[][]): CrossSection {
   return own(new K.CrossSection(outlines.map((p) => (area(p) > 0 ? p : [...p].reverse()))))
 }
 export const extrude = (shape: CrossSection, height: number, divisions = 0, twist = 0): Solid => own(K.Manifold.extrude(shape, height, divisions, twist))
+/** Outlines that run counter-clockwise, and holes that run clockwise. */
+export const outlines = (lines: Vec2[][]): CrossSection => own(new K.CrossSection(lines))
+export const revolve = (shape: CrossSection, segments: number): Solid => own(K.Manifold.revolve(shape, segments))
+export const sphere = (r: number, segments: number): Solid => own(K.Manifold.sphere(r, segments))
 export function fromMesh(verts: Float64Array, tris: number[]): Solid {
   const solid = own(new K.Manifold(new K.Mesh({ numProp: 3, vertProperties: new Float32Array(verts), triVerts: new Uint32Array(tris) })))
   if (solid.status() !== 'NoError' || solid.volume() <= 0) throw new Error(`Sweep produced an invalid solid: ${solid.status()}`)

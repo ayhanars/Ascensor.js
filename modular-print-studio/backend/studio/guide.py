@@ -102,6 +102,17 @@ BUILDING_STEPS = [
     "Push the tongue of the big figure, if there is one, into the slot on top.",
     "Nothing needs glue, so you can lift the roof off to reach the cars.",
 ]
+GIANT_STEPS = [
+    "Join the base to the road like any other piece.",
+    "Burger: bottom bun, lettuce, patty, cheese, top bun. The pegs show where each one goes.",
+    "Engine: push the rims into the tires and lower both into the base. Then the engine, the exhausts, the cylinders and what goes on top.",
+    "Hydrant: arches first, then lower the body over them. Add the ring, the dome and the nut, and push the caps on at the sides.",
+    "Wave: put the brushes on their pins and lower the wave over them. Press the stripes into both ends and slide the foam onto its rails.",
+    "Pumps: slide each front in from above, lower the canopy over the pegs, push the edges on and put the globes on top.",
+    "Traffic lights: posts first, then the signs between them. Press the lights into the faces from behind, drop the faces in and close with the hats.",
+    "Names are two equal signs, back to back in one slot. For white letters, change the filament where the letters begin.",
+    "Nothing needs glue, so everything comes apart again.",
+]
 ROAD_TOWER_STEPS = [
     "Put the entrance deck down. Its closed end is on the left when you look in through the gate.",
     "Work in the direction cars drive: two turns, a deck, two turns, a deck. Each has a hook for the next.",
@@ -180,7 +191,8 @@ def _joint_page(c: canvas.Canvas, title: str, steps: list[str]) -> None:
     c.showPage()
 
 
-ON_TOP = ("_cover", "_building", "_roof", "_canopy", "_leg", "_topper", "_face")  # would hide what is under them
+ON_TOP = ("_cover", "_building", "_roof", "_canopy", "_leg", "_topper", "_face",
+          "_bottom_bun", "_lettuce", "_patty", "_cheese", "_top_bun", "_sign", "_tire", "_rim", "_engine", "_cylinders", "_blower", "_intake", "_exhaust", "_arch", "_hydrant", "_cap", "_flange", "_dome", "_nut", "_brush", "_wave", "_long_stripe", "_short_stripe", "_crest_foam", "_back_foam", "_pump", "_front", "_left_edge", "_right_edge", "_globe", "_post", "_green_light", "_yellow_light", "_red_light", "_hat")  # would hide what is under them
 
 
 def _is_cover(p, result: Result) -> bool:
@@ -278,6 +290,8 @@ def assembly_guide(name: str, design: Design, result: Result) -> bytes:
         _steps_page(c, "How towers stack", "Levels lift off again, so you can add more later.", TOWER_STEPS)
     if "roadhouse" in made:
         _steps_page(c, "How buildings go together", "Cars drive in at one end and out at the other.", BUILDING_STEPS)
+    if "giant" in made:
+        _steps_page(c, "How giant buildings go together", "Cars drive in at one end and out at the other.", GIANT_STEPS)
     if "garage" in kinds:
         _joint_page(c, "How garages join", GRID_STEPS)
     if any(p.front is None and not _is_cover(p, result) for p in result.placed):

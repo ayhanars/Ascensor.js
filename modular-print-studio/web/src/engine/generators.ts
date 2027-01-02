@@ -2,7 +2,7 @@
 // the shared fixture checks that both give the same shapes and messages.
 
 import { ApiError } from '../errors'
-import { cube, extrude, flat, outline, union, type Solid, type Vec2 } from './kernel'
+import { cube, extrude, flat, fromMesh, outline, union, type Solid, type Vec2 } from './kernel'
 import type { Structure } from './garage'
 import { MCS } from './mcs'
 import { CHORD_TOLERANCE, Path, sweep, type Section } from './sweep'
@@ -75,13 +75,27 @@ export interface Module {
 export const g = (v: number) => String(Number(v.toPrecision(6)))
 const mod360 = (d: number) => ((d % 360) + 360) % 360
 
+const RAIL_STEPS = 6
+/** Top of a side wall: (distance from the road, height from the top), round unless a road style needs it flat. See generators.py. */
+function rail(p: P): Vec2[] {
+  const t = p.wall_thickness
+  const high = Math.min(t / 2, p.wall_height - 1)
+  const { theme = 'plain' } = p as unknown as { theme?: string }
+  if (high < 0.4 || theme !== 'plain') return [[t, 0], [0, 0]] // prettier-ignore
+  return Array.from({ length: RAIL_STEPS + 1 }, (_, i) => {
+    const a = (Math.PI * i) / RAIL_STEPS
+    return [(t * (1 + Math.cos(a))) / 2, -high * (1 - Math.sin(a))]
+  })
+}
 const outerSection = (p: P): Section => {
   const half = p.width / 2
   const o = half + p.wall_thickness
+  const top = rail(p)
+  const back = [...top].reverse()
   return (f) => {
     const left = f.z + p.wall_height
     const right = left + p.width * Math.tan(f.bank)
-    return [[-o, 0], [o, 0], [o, left], [half, left], [-half, right], [-o, right]] // prettier-ignore
+    return [[-o, 0], [o, 0], ...top.map(([u, z]): Vec2 => [half + u, left + z]), ...back.map(([u, z]): Vec2 => [-half - u, right + z])] // prettier-ignore
   }
 }
 const channelSection = (p: P): Section => {
@@ -216,9 +230,11 @@ function wallCurve(p: P): Module {
       return [(-wide * Math.sin(a)) / Math.sin(WALL_TOP), f.z + (high * (1 - Math.cos(a))) / (1 - Math.cos(WALL_TOP))]
     })
   }
+  const top = rail(p)
+  const back = [...top].reverse()
   const outer: Section = (f) => {
     const [u, z] = arc(f).at(-1)!
-    return [[u - t, 0], [half + t, 0], [half + t, f.z + wall], [half, f.z + wall], [u, z + wall], [u - t, z + wall]] // prettier-ignore
+    return [[u - t, 0], [half + t, 0], ...top.map(([a, b]): Vec2 => [half + a, f.z + wall + b]), ...back.map(([a, b]): Vec2 => [u - a, z + wall + b])] // prettier-ignore
   }
   const channel: Section = (f) => {
     const surface = arc(f).reverse()
@@ -402,6 +418,38 @@ function disc(r: number) {
   return flat([Array.from({ length: n }, (_, i): Vec2 => [r * Math.cos((2 * Math.PI * i) / n), r * Math.sin((2 * Math.PI * i) / n)])])
 }
 
+/** A round rail along an outline. The edge is given as (distance to the outside, height). */
+function tube(line: Vec2[][], edge: Vec2[]): Solid {
+  const [right, low] = edge[0]
+  const profile: Vec2[] = [[edge.at(-1)![0], low - 0.5], [right, low - 0.5], ...edge] // prettier-ignore
+  const n = profile.length
+  return union(
+    line.map((loop) => {
+      const m = loop.length
+      const points = loop.flatMap(([x, y], k) => {
+        const [ax, ay] = loop[(k + m - 1) % m]
+        const [bx, by] = loop[(k + 1) % m]
+        const a = Math.hypot(x - ax, y - ay)
+        const b = Math.hypot(bx - x, by - y)
+        const nx = (y - ay) / a + (by - y) / b
+        const ny = -(x - ax) / a - (bx - x) / b
+        const s = 2 / Math.max(nx * nx + ny * ny, 2) // so that the sides stay parallel to the line
+        return profile.flatMap(([u, h]) => [x + u * nx * s, y + u * ny * s, h])
+      })
+      const tris: number[] = []
+      for (let k = 0; k < m; k++) {
+        const i = k * n
+        const j = ((k + 1) % m) * n
+        for (let a = 0; a < n; a++) {
+          const b = (a + 1) % n
+          tris.push(i + a, j + a, j + b, i + a, j + b, i + b)
+        }
+      }
+      return fromMesh(new Float64Array(points), tris)
+    }),
+  )
+}
+
 /** A round road with ends (name, degrees) that curve into it both ways; see generators.py. */
 function ring(p: P, ends: [string, number][], closed: boolean): Module {
   const r = p.radius
@@ -428,9 +476,18 @@ function ring(p: P, ends: [string, number][], closed: boolean): Module {
     let road = flat(roads)
     if (closed) road = road.add(disc(r + half)).subtract(disc(r - half))
     // No slivers of wall between roads that run close together.
-    road = road.offset(1.5, 'Round', 2, 48).offset(-1.5, 'Round', 2, 48)
+    road = road.offset(t + 0.5, 'Round', 2, 48).offset(-t - 0.5, 'Round', 2, 48)
     const ground = road.offset(t, 'Round', 2, 48).intersect(outline([[-size, -size], [size, -size], [size, size], [-size, size]])) // prettier-ignore
-    return extrude(ground, z + p.wall_height).subtract(extrude(road, p.wall_height + OVERCUT).translate([0, 0, z])).translate([size, 0, 0])
+    const top = z + p.wall_height
+    const edge = rail(p)
+    const low = edge[0][1]
+    let solid = extrude(ground, top + low)
+    if (low) {
+      // The rail is a little wider than the wall: what stands out is cut off, without surfaces that almost touch.
+      const line = road.offset(t / 2, 'Round', 2, 48).simplify(0.005)
+      solid = solid.add(tube(line.toPolygons() as Vec2[][], edge.map(([u, h]): Vec2 => [(u - t / 2) * (1 + 0.04 / t), top + h]))).intersect(extrude(ground, top)) // prettier-ignore
+    }
+    return solid.subtract(extrude(road, p.wall_height + OVERCUT).translate([0, 0, z])).translate([size, 0, 0])
   }
   const ports = ends.map(([id, a]): EnginePort => ({ id, direction: 'both', x: size + size * Math.cos(a * RAD), y: size * Math.sin(a * RAD), rotation: a, elevation: p.elevation, type: 'track' }))
   const slices: NonNullable<Module['slices']> = closed
@@ -496,7 +553,8 @@ function jumpOver(p: P): Module {
   const landing = new Path([[down.length, 0]], (s) => down.z(down.length - s), undefined, false)
   const body = () => {
     const top = z0 + p.wall_height
-    const road = union([block(middle - outer, middle + outer, -across / 2, across / 2, 0, top), block(up.length, start, -outer, outer, 0, top)]).subtract(block(middle - half, middle + half, -across, across, z0, z0 + p.wall_height + OVERCUT))
+    const walls = sweep(new Path([[across, 0]], level(z0)), outerSection(p), 0, across, outer).rotate([0, 0, 90]).translate([middle, -across / 2, 0])
+    const road = union([walls, block(up.length, start, -outer, outer, 0, top)]).subtract(block(middle - half, middle + half, -across, across, z0, z0 + p.wall_height + OVERCUT))
     return union([trackBody(takeOff, p)(0, up.length), road, trackBody(landing, p)(0, down.length).translate([start, 0, 0])])
   }
   const e = p.elevation

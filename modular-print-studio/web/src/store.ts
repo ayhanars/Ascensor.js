@@ -5,7 +5,7 @@ import { api, ApiError } from './api'
 import { findLinks, gridFor, MATES, towerFor, normalise, poseAgainst, snap, straightGap, toWorld, walk, type Placed, type PortRef, type WorldPort } from './layout'
 import sets from '../../shared/sets.json'
 import { storage } from './storage'
-import { isRoadhouse, paint, surprise } from './variants'
+import { isGiant, isRoadhouse, paint, surprise, surpriseGiant } from './variants'
 import type { Design, Params, Piece, Port, Pose, Printer, ProjectInfo, Summary, Template, Value } from './types'
 
 export interface Built {
@@ -504,11 +504,16 @@ export const useStudio = create<State>((set, get) => {
 
     async surprise(id) {
       const p = get().design.modules.find((m) => m.id === id)
-      if (!p || !isRoadhouse(template(p))) return
+      if (!p || !(isRoadhouse(template(p)) || isGiant(template(p)))) return
       const { printer, vehicle } = get().design
       const size = printer.custom ?? get().printers.find((x) => x.id === printer.profile_id) ?? { x: 220, y: 220, z: 250 }
       const bed = [size.x - 2 * printer.bed_clearance, size.y - 2 * printer.bed_clearance, size.z]
       const joined = findLinks(get().design.modules.map(placed)).links.some((l) => l.some((r) => r.piece === id))
+      if (isGiant(template(p))) {
+        const next = surpriseGiant(template(p), p.params, joined)
+        // A long name may not fit the other shape: then only the colours change.
+        return report((await get().setMany(id, next)) && (await get().setMany(id, { ...next, shape: p.params.shape })))
+      }
       report(await get().setMany(id, surprise(template(p), p.params, { car: vehicle, bed, joined })))
     },
 

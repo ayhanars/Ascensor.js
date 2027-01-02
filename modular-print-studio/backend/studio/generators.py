@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 import manifold3d as m3
+import numpy as np
 
 from .errors import ParameterError
 from .mcs import CURRENT as MCS
@@ -77,13 +78,29 @@ class Module:
 # ---------------------------------------------------------------- sections
 
 
+RAIL_STEPS = 6
+
+
+def rail(p: dict) -> list[tuple[float, float]]:
+    """Top of a side wall, from its outside to the road: (distance from the road, height from the top).
+
+    Round, like the edge of a toy track. The road styles need flat walls to stand on.
+    """
+    t, high = p["wall_thickness"], min(p["wall_thickness"] / 2, p["wall_height"] - 1)
+    if high < 0.4 or p.get("theme", "plain") != "plain":
+        return [(t, 0), (0, 0)]
+    angles = [math.pi * i / RAIL_STEPS for i in range(RAIL_STEPS + 1)]
+    return [(t * (1 + math.cos(a)) / 2, -high * (1 - math.sin(a))) for a in angles]
+
+
 def outer_section(p: dict):
     half, t, wall = p["width"] / 2, p["wall_thickness"], p["wall_height"]
+    top = rail(p)
 
     def section(f: Frame):
         left, right = f.z + wall, f.z + wall + p["width"] * math.tan(f.bank)
         o = half + t
-        return [(-o, 0), (o, 0), (o, left), (half, left), (-half, right), (-o, right)]
+        return [(-o, 0), (o, 0), *[(half + u, left + z) for u, z in top], *[(-half - u, right + z) for u, z in top[::-1]]]
 
     return section
 
@@ -275,9 +292,11 @@ def wall_curve(p: dict) -> Module:
         angles = [WALL_TOP * i / WALL_STEPS for i in range(WALL_STEPS + 1)]
         return [(-wide * math.sin(a) / math.sin(WALL_TOP), f.z + high * (1 - math.cos(a)) / (1 - math.cos(WALL_TOP))) for a in angles]
 
+    top = rail(p)
+
     def outer(f: Frame):
         u, z = arc(f)[-1]
-        return [(u - t, 0), (half + t, 0), (half + t, f.z + wall), (half, f.z + wall), (u, z + wall), (u - t, z + wall)]
+        return [(u - t, 0), (half + t, 0), *[(half + a, f.z + wall + b) for a, b in top], *[(u - a, z + wall + b) for a, b in top[::-1]]]
 
     def channel(f: Frame):
         surface = arc(f)
@@ -553,7 +572,8 @@ def jump_over(p: dict) -> Module:
     def body(*_) -> m3.Manifold:
         top = z0 + p["wall_height"]
         # Between the ramps, the walls of the lower road are wide enough to touch them.
-        road = (_cube(middle - outer, middle + outer, -across / 2, across / 2, 0, top) + _cube(up, start, -outer, outer, 0, top)) - _cube(middle - half, middle + half, -across, across, z0, z0 + p["wall_height"] + OVERCUT)
+        walls = sweep(Path([(across, 0)], level(z0)), outer_section(p), 0, across, outer).rotate((0, 0, 90)).translate((middle, -across / 2, 0))
+        road = (walls + _cube(up, start, -outer, outer, 0, top)) - _cube(middle - half, middle + half, -across, across, z0, z0 + p["wall_height"] + OVERCUT)
         return m3.Manifold.batch_boolean([track_body(take_off, p)(0, up), road, track_body(landing, p)(0, down).translate((start, 0, 0))], m3.OpType.Add)
 
     e = p["elevation"]
@@ -575,6 +595,29 @@ def _sector(x: float, y: float, r: float, half: float, a0: float, a1: float) -> 
 def _disc(r: float) -> m3.CrossSection:
     n = 4 * math.ceil(math.pi / math.acos(1 - CHORD_TOLERANCE / r) / 4)  # the same in every quarter
     return m3.CrossSection([[(r * math.cos(2 * math.pi * i / n), r * math.sin(2 * math.pi * i / n)) for i in range(n)]])
+
+
+def _tube(line: m3.CrossSection, edge: list[tuple[float, float]]) -> m3.Manifold:
+    """A round rail along an outline. The edge is given as (distance to the outside, height)."""
+    (right, low), (left, _) = edge[0], edge[-1]
+    profile = [(left, low - 0.5), (right, low - 0.5), *edge]
+    n, out = len(profile), []
+    for loop in line.to_polygons():
+        points, m = [], len(loop)
+        for k in range(m):
+            (ax, ay), (x, y), (bx, by) = loop[k - 1], loop[k], loop[(k + 1) % m]
+            a, b = math.hypot(x - ax, y - ay), math.hypot(bx - x, by - y)
+            nx, ny = (y - ay) / a + (by - y) / b, -(x - ax) / a - (bx - x) / b
+            s = 2 / max(nx * nx + ny * ny, 2)  # so that the sides stay parallel to the line
+            points += [(x + u * nx * s, y + u * ny * s, h) for u, h in profile]
+        tris = []
+        for k in range(m):
+            i, j = k * n, (k + 1) % m * n
+            for a in range(n):
+                b = (a + 1) % n
+                tris += [(i + a, j + a, j + b), (i + a, j + b, i + b)]
+        out.append(m3.Manifold(m3.Mesh64(np.array(points), np.array(tris, dtype=np.uint64))))
+    return m3.Manifold.batch_boolean(out, m3.OpType.Add)
 
 
 def _ring(p: dict, ends: list[tuple[str, int]], closed: bool) -> Module:
@@ -608,9 +651,13 @@ def _ring(p: dict, ends: list[tuple[str, int]], closed: bool) -> Module:
             road = road + _disc(r + half) - _disc(r - half)
         # No slivers of wall between roads that run close together.
         grow = lambda c, d: c.offset(d, m3.JoinType.Round, 2, 48)
-        road = grow(grow(road, 1.5), -1.5)
+        road = grow(grow(road, t + 0.5), -t - 0.5)
         ground = grow(road, t) ^ m3.CrossSection([[(-size, -size), (size, -size), (size, size), (-size, size)]])
-        solid = m3.Manifold.extrude(ground, z + p["wall_height"])
+        top, edge = z + p["wall_height"], rail(p)
+        solid = m3.Manifold.extrude(ground, top + edge[0][1])
+        if edge[0][1]:
+            # A little wider than the wall: what stands out is cut off, without surfaces that almost touch.
+            solid = (solid + _tube(grow(road, t / 2).simplify(0.005), [((u - t / 2) * (1 + 0.04 / t), top + h) for u, h in edge])) ^ m3.Manifold.extrude(ground, top)
         return (solid - m3.Manifold.extrude(road, p["wall_height"] + OVERCUT).translate((0, 0, z))).translate((size, 0, 0))
 
     ports = [Port(id, "both", size + size * math.cos(math.radians(a)), size * math.sin(math.radians(a)), a, p["elevation"]) for id, a in ends]

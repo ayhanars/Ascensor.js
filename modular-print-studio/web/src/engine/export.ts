@@ -141,6 +141,17 @@ const BUILDING_STEPS = [
   'Push the tongue of the big figure, if there is one, into the slot on top.',
   'Nothing needs glue, so you can lift the roof off to reach the cars.',
 ]
+const GIANT_STEPS = [
+  'Join the base to the road like any other piece.',
+  'Burger: bottom bun, lettuce, patty, cheese, top bun. The pegs show where each one goes.',
+  'Engine: push the rims into the tires and lower both into the base. Then the engine, the exhausts, the cylinders and what goes on top.',
+  'Hydrant: arches first, then lower the body over them. Add the ring, the dome and the nut, and push the caps on at the sides.',
+  'Wave: put the brushes on their pins and lower the wave over them. Press the stripes into both ends and slide the foam onto its rails.',
+  'Pumps: slide each front in from above, lower the canopy over the pegs, push the edges on and put the globes on top.',
+  'Traffic lights: posts first, then the signs between them. Press the lights into the faces from behind, drop the faces in and close with the hats.',
+  'Names are two equal signs, back to back in one slot. For white letters, change the filament where the letters begin.',
+  'Nothing needs glue, so everything comes apart again.',
+]
 const ROAD_TOWER_STEPS = [
   'Put the entrance deck down. Its closed end is on the left when you look in through the gate.',
   'Work in the direction cars drive: two turns, a deck, two turns, a deck. Each has a hook for the next.',
@@ -182,7 +193,7 @@ function guide(name: string, r: Compiled, design: Design): string {
 
   // Parts on top would hide what is under them. Low pieces first, so a bridge is drawn over what passes under it.
   const shapes = r.placed
-    .filter((p) => !p.front && !/_(cover|building|roof|canopy|leg|topper|face)$/.test(r.parts[p.part]?.name ?? ''))
+    .filter((p) => !p.front && !/_(cover|building|roof|leg|topper|bottom_bun|lettuce|patty|cheese|top_bun|sign|tire|rim|engine|cylinders|blower|intake|exhaust|arch|hydrant|cap|flange|dome|nut|brush|wave|long_stripe|short_stripe|crest_foam|back_foam|pump|front|canopy|left_edge|right_edge|globe|post|face|green_light|yellow_light|red_light|hat)$/.test(r.parts[p.part]?.name ?? ''))
     .map((p) => ({ part: p.part, polys: p.solid.project().toPolygons(), top: p.solid.boundingBox().max[2] }))
     .sort((a, b) => a.top - b.top)
   const pts = shapes.flatMap((s) => s.polys.flat())
@@ -220,6 +231,7 @@ ${r.joints.length && hooked ? `<section><h2>How track pieces join</h2><p>Every e
 ${made.has('road_tower') ? `<section><h2>How the road tower goes together</h2><p>Everything lifts off again.</p>${howTo('Road tower', ROAD_TOWER_STEPS)}</section>` : ''}
 ${made.has('parking_tower') ? `<section><h2>How towers stack</h2><p>Levels lift off again, so you can add more later.</p>${howTo('Towers', TOWER_STEPS)}</section>` : ''}
 ${made.has('roadhouse') ? `<section><h2>How buildings go together</h2><p>Cars drive in at one end and out at the other.</p>${howTo('Buildings', BUILDING_STEPS)}</section>` : ''}
+${made.has('giant') ? `<section><h2>How giant buildings go together</h2><p>Cars drive in at one end and out at the other.</p>${howTo('Giant buildings', GIANT_STEPS)}</section>` : ''}
 ${keyed ? `<section><h2>How the keys go in</h2><p>The same connector key is used everywhere.</p>${r.joints.length && !hooked ? howTo('Track', [...first, ...TRACK_STEPS]) : ''}${garage ? howTo('Garages', GRID_STEPS) : ''}<svg viewBox="-1 -1 122 68" style="max-width:420px"><rect width="60" height="66" fill="#ffd9a8" stroke="#1c2430" stroke-width=".4"/><rect x="60" width="60" height="66" fill="#b9e3ff" stroke="#1c2430" stroke-width=".4"/>${I(18, '#fff')}${I(48, '#ff6b2c')}<text x="92" y="18" style="font-size:4px;font-weight:400">Empty pocket</text><text x="92" y="48" style="font-size:4px;font-weight:400">Key pressed in</text></svg><p>Seen from below, or from behind for a garage.</p></section>` : ''}
 ${walls.map((w) => `<section><h2>View from the front</h2><p>Numbers match the parts list. An orange dot marks a key at the back.</p>${w}</section>`).join('')}
 ${plan ? `<section><h2>Layout from above</h2><p>Numbers match the parts list. An orange dot marks a joint.</p>${plan}</section>` : ''}</html>`

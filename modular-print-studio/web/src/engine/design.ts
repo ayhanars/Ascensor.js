@@ -10,6 +10,7 @@ import { box, keep, scoped, union, type Box, type Solid } from './kernel'
 import { builtIn, clearanceFor, hook, key, keyOffset, pockets, slot } from './mcs'
 import { gate } from './gate'
 import { roadTower } from './road-tower'
+import { giant } from './giants'
 import { roadhouse } from './roadhouse'
 import { themed } from './themes'
 import { parkingTower } from './tower'
@@ -21,7 +22,7 @@ export const TEMPLATES = Object.values(files).sort((a, b) => (a.model_id < b.mod
 // Every product family adds its geometry rules here.
 const GENERATORS: typeof TRACK = {
   ...Object.fromEntries(Object.entries({ ...TRACK, gate }).map(([k, make]) => [k, themed(make)])),
-  storage_grid: storageGrid, parking_tower: parkingTower, roadhouse, road_tower: roadTower }
+  storage_grid: storageGrid, parking_tower: parkingTower, roadhouse, giant, road_tower: roadTower }
 export const PRINTERS: Printer[] = printerFile.printers
 
 const findTemplate = (id: string, version: string) => TEMPLATES.find((t) => t.model_id === id && t.version === version)
@@ -74,9 +75,11 @@ const built = new Map<string, Built>()
 const cuts = new Map<string, Cut[] | null>()
 const sourceKey = (s: Source) => `${s.template_id}@${s.template_version}:${JSON.stringify(Object.entries(s.params).sort(([a], [b]) => (a < b ? -1 : 1)))}`
 
+let triangles = 0 // in the caches
 /** Kernel memory is limited, so start over once a lot has been tried. */
 export function trimCaches() {
-  if (built.size + cuts.size < 600) return
+  if (built.size + cuts.size < 600 && triangles < 4e6) return
+  triangles = 0
   for (const b of built.values()) b.whole.delete()
   for (const list of cuts.values()) for (const s of new Set((list ?? []).flatMap((c) => [c.solid, c.flat, c.local]))) s.delete()
   built.clear()
@@ -93,6 +96,7 @@ export function build(s: Source): Built {
   const module = GENERATORS[t.generator](params as unknown as P)
   const made = { module, whole: scoped(() => keep(module.body(0, module.length))), params }
   built.set(id, made)
+  triangles += made.whole.numTri()
   return made
 }
 
@@ -228,6 +232,7 @@ export function split(s: Source, bed: number[], clearance: number, standard?: De
     return slice(module, whole, bed, clearance, standard)
   })
   cuts.set(id, made)
+  for (const c of made ?? []) triangles += 3 * c.solid.numTri()
   return made
 }
 
@@ -474,7 +479,7 @@ export function compile(design: Design): Compiled {
   const clearance = clearanceFor(design.fit)
   const issues: Issue[] = []
   const parts: Part[] = []
-  const signatures: number[][] = []
+  const signatures: { role: string; sig: number[] }[] = []
   const placed: Compiled['placed'] = []
   const joints: [number, number][] = []
   const edges: PlacedEdge[] = []
@@ -544,10 +549,10 @@ export function compile(design: Design): Compiled {
       }
       placeEdges(piece, cut.edges ?? [])
       const sig = signature(cut.local)
-      let index = signatures.findIndex((s) => s.every((v, k) => Math.abs(v - sig[k]) <= 0.01))
+      let index = signatures.findIndex((s) => s.role === (cut.role ?? '') && s.sig.every((v, k) => Math.abs(v - sig[k]) <= 0.01))
       if (index < 0) {
         index = parts.length
-        signatures.push(sig)
+        signatures.push({ role: cut.role ?? '', sig })
         const slug = t.name.toLowerCase().replaceAll(' ', '_').replaceAll('-', '_') + (cut.role && `_${cut.role}`)
         parts.push(makePart(`${t.category}_${String(index + 1).padStart(2, '0')}_${slug}`, t.name + cut.note, cut.flat.rotate([0, 0, cut.turn]), 0))
       }

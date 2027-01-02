@@ -6,6 +6,7 @@ import { useThree } from '@react-three/fiber'
 import { useEffect, useMemo } from 'react'
 import { CanvasTexture, ExtrudeGeometry, Shape, SRGBColorSpace, type PerspectiveCamera } from 'three'
 import type { Design, Piece, Template } from './types'
+import { islandOf } from './variants'
 
 const RAD = Math.PI / 180
 const GAP = 40 // how far in front of a garage the second car stands
@@ -33,6 +34,11 @@ export function carSpots(piece: Piece, template: Template, car: Design['vehicle'
   if (template.category === 'tower') {
     const inside = { x: 10 + p.bay_width / 2, y: -(2.4 + car.length / 2 + 1), z: 4, rotation: 90 }
     return [inside, { x: width / 2, y: -(p.bay_length + 6.4 + GAP + car.width / 2), z: 0, rotation: 0 }]
+  }
+  if (template.generator === 'giant') {
+    // Next to it: inside, its name would be drawn over the building.
+    const half = (p.lanes * p.width + (p.lanes + 1) * islandOf(piece.params)) / 2
+    return [{ x: 60, y: -(half + GAP / 2 + car.width / 2), z: 0, rotation: 0 }]
   }
   // On the road if the piece is flat, straight and long enough.
   const lane = template.generator === 'roadhouse' ? ((1 - p.lanes) / 2) * (p.width + p.island) : 0

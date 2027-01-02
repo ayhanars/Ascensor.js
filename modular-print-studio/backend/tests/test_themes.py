@@ -104,7 +104,7 @@ def test_styled_track_passes_under_a_bridge():
     for style in STYLES:
         bridge = build("TR15", "1.0", {"theme": style})[1]
         under = build("TR01", "1.0", {"theme": style, "length": 100})[1].translate((-50, 0, 0)).rotate((0, 0, 90))
-        assert min((bridge ^ under.translate((x, 0, 0))).volume() for x in range(30, 130, 2)) == 0, style
+        assert min((bridge ^ under.translate((x, 0, 0))).volume() for x in range(30, 130)) == 0, style
 
 
 @pytest.mark.parametrize("gate", STYLES)

@@ -29,8 +29,8 @@ def looks(n, seed):
         yield {**{k: rng.choice(v) for k, v in CHOICES.items()}, "upstairs": rng.randrange(3), "lanes": rng.randrange(1, 3), "sign": rng.choice(["", "GO!", "QUICK FOX 27"])}
 
 
-def unsupported(solid):
-    """Width and depth of every flat or steep downward face in the air."""
+def unsupported(solid, heights=False):
+    """Width and depth of every flat or steep downward face in the air, and its height if asked."""
     mesh = solid.to_mesh()
     v, t = mesh.vert_properties[:, :3].astype(float), mesh.tri_verts
     a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
@@ -38,7 +38,7 @@ def unsupported(solid):
     area = np.linalg.norm(n, axis=1)
     low = np.minimum(np.minimum(a[:, 2], b[:, 2]), c[:, 2])
     hit = (n[:, 2] / np.maximum(area, 1e-12) < -0.72) & (area > 0.02) & (low > solid.bounding_box()[2] + 0.01)
-    return [sorted(np.ptp([a[i], b[i], c[i]], axis=0)[:2]) for i in np.where(hit)[0]]
+    return [[*sorted(np.ptp([a[i], b[i], c[i]], axis=0)[:2]), *([low[i]] if heights else [])] for i in np.where(hit)[0]]
 
 
 @pytest.mark.parametrize("part", range(4))

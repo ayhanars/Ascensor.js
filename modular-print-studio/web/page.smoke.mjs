@@ -127,14 +127,14 @@ try {
   }
   await fresh(/^Main street/)
   await page.locator('.pieces button').nth(4).click()
-  await page.getByLabel('Name on the sign').fill('çay')
-  await page.getByText(/^Signs can use A to Z/).waitFor()
+  await page.getByLabel('Name on the sign').fill('чай')
+  await page.getByText(/^Signs can use letters/).waitFor()
   await page.getByLabel('Name on the sign').fill('Wash & Go')
   for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Surprise me' }).click()
   await ready()
   check((await page.getByLabel('Name on the sign').inputValue()) === 'Wash & Go', 'a new look keeps the name')
   const street = await download()
-  check(['gas_station', 'gas_station_canopy', 'car_wash'].every((n) => street.some((s) => s.replace(/(_x\d+)?\.stl$/, '').endsWith(`_${n}`))), `each part of a building is its own file (${street.length})`)
+  check(['giant_pump_station', 'giant_pump_station_canopy', 'wave_car_wash'].every((n) => street.some((s) => s.replace(/(_x\d+)?\.stl$/, '').endsWith(`_${n}`))), `each part of a building is its own file (${street.length})`)
 
   // A tower on the road: in at the bottom, out at the top.
   await fresh(/^Tower run/)

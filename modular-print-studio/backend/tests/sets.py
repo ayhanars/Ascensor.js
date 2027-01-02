@@ -74,10 +74,10 @@ def hills():
 
 def jump():
     """Over the road, round, and through under the jump."""
-    way = Layout().add("TR29", "a", "b").add("TR05").add("TR01", length=50).add("TR05").add("TR01", length=70).add("TR05").add("TR01", length=87)
+    way = Layout().add("TR29", "a", "b").add("TR05").add("TR01", length=50).add("TR05").add("TR01", length=71).add("TR05").add("TR01", length=86)
     way.through(0, "left", "right")
     right = dict(enter="b", leave="a")
-    way.add("TR01", length=87).add("TR05", **right).add("TR20", length=87).add("TR05", **right).add("TR01", length=50).add("TR05", **right)
+    way.add("TR01", length=86).add("TR05", **right).add("TR20", length=88).add("TR05", **right).add("TR01", length=50).add("TR05", **right)
     return way
 
 
@@ -106,12 +106,12 @@ def prix():
 
 
 def city():
-    way = Layout().add("TR30").add("TR03", length=80).add("TR31").add("TR05").add("TR35").add("TR03", length=60).add("TR05")
-    return way.add("TR32").add("TR03", length=74).add("TR33").add("TR05").add("TR34").add("TR05").go("right", 7).add("TR28")
+    way = Layout().add("TR41").add("TR03", length=80).add("TR40").add("TR05").add("TR42").add("TR05")
+    return way.add("TR37", side_roads="right").add("TR03", length=80).add("TR38").add("TR05").add("TR39").add("TR05").go("right", 6).add("TR28")
 
 
 def street():
-    return Layout().add("TR30").add("TR03", length=60).each(2, "TR05").add("TR31").add("TR03", length=60).each(2, "TR05")
+    return Layout().add("TR41").add("TR03", length=60).each(2, "TR05").add("TR40").add("TR03", length=60).each(2, "TR05")
 
 
 def tower():
@@ -125,12 +125,12 @@ def there_and_back():
 SETS = [
     ("jump", "Sky jump", "Jump over the road, then drive under your own jump", jump),
     ("flyover", "Flyover", "Climb round and cross over the road below", flyover),
-    ("city", "Big city", "Six buildings to drive through on one loop", city),
+    ("city", "Big city", "Six giant things to drive through on one loop", city),
     ("prix", "Grand prix", "Banked corners, a hill and a chicane", prix),
     ("mountain", "Mountain pass", "Wind up, dip and roll back down", mountain),
     ("wall", "Wall ride", "Round and round, up on the walls", wall),
     ("eight", "Figure eight", "Climb, cross a bridge and wind down", eight),
-    ("town", "Main street", "A loop through a gas station and a car wash", street),
+    ("town", "Main street", "A loop past giant pumps and under a wave", street),
     ("climb", "Tower run", "Up a parking tower and down a ramp", tower),
     ("round", "There and back", "Three turnarounds around a roundabout", there_and_back),
     ("hills", "Up and over", "Climb, cross a bridge, come down", hills),
@@ -171,7 +171,7 @@ def _drawing(layout):
                     side = math.copysign(1, turn)
                     line.append((x0 + r * side * (math.sin(face + turn * t) - math.sin(face)), y0 - r * side * (math.cos(face + turn * t) - math.cos(face))))
             lines.append(line if abs(turn) >= 0.01 else [line[0], line[-1]])
-        if id.startswith("TR3") and id < "TR36" or id.startswith("PT"):
+        if "TR37" <= id <= "TR42" or id.startswith("PT"):
             blocks.append([(cx - 55, cy - 55), (cx + 55, cy - 55), (cx + 55, cy + 55), (cx - 55, cy + 55)])
     points = [q for line in lines + blocks for q in line]
     (x0, x1), (y0, y1) = ((min(q[i] for q in points), max(q[i] for q in points)) for i in (0, 1))

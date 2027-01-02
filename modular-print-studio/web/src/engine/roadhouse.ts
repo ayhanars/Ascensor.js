@@ -58,12 +58,12 @@ const range = (n: number) => Array.from({ length: n }, (_, i) => i)
 
 export const block = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => cube(x1 - x0, y1 - y0, z1 - z0).translate([x0, y0, z0])
 /** An outline in x and z, extended from y0 to y1. */
-const alongY = (points: Vec2[], y0: number, y1: number) => extrude(outline(points), y1 - y0).rotate([90, 0, 0]).translate([0, y1, 0])
+export const alongY = (points: Vec2[], y0: number, y1: number) => extrude(outline(points), y1 - y0).rotate([90, 0, 0]).translate([0, y1, 0])
 /** An outline in y and z, extended from x0 to x1. */
-const alongX = (points: Vec2[], x0: number, x1: number) => extrude(outline(points), x1 - x0).rotate([90, 0, 90]).translate([x0, 0, 0])
+export const alongX = (points: Vec2[], x0: number, x1: number) => extrude(outline(points), x1 - x0).rotate([90, 0, 90]).translate([x0, 0, 0])
 
 /** A rectangle with round corners. */
-function round(x0: number, y0: number, x1: number, y1: number, r: number): Vec2[] {
+export function round(x0: number, y0: number, x1: number, y1: number, r: number): Vec2[] {
   if (r <= 0) return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] // prettier-ignore
   const corners = [[x1 - r, y0 + r, -90], [x1 - r, y1 - r, 0], [x0 + r, y1 - r, 90], [x0 + r, y0 + r, 180]] // prettier-ignore
   return corners.flatMap(([cx, cy, a]) => range(9).map((k): Vec2 => [cx + r * Math.cos((a + 11.25 * k) * RAD), cy + r * Math.sin((a + 11.25 * k) * RAD)]))
@@ -74,7 +74,7 @@ export const slab = (hx: number, hy: number, r: number, z0: number, z1: number) 
 const layers = (levels: Level[]) => hull(levels.flatMap(([hx, hy, r, z]) => round(-hx, -hy, hx, hy, r).map(([x, y]): [number, number, number] => [x, y, z])))
 
 /** A smooth closed line through points. Those marked with a 1 stay sharp. */
-function curve(knots: number[][]): Vec2[] {
+export function curve(knots: number[][]): Vec2[] {
   const n = knots.length
   return knots.flatMap((a, i): Vec2[] => {
     const z = knots[(i + n - 1) % n]

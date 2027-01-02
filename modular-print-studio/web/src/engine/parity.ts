@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, expect, test } from 'vitest'
 import type { Design, Params, Summary } from '../types'
-import { build, split } from './design'
+import { build, split, trimCaches } from './design'
 import { box, loadKernel, type Solid } from './kernel'
 
 interface Case { template: string; params: Params; error?: string; field?: string; ports: (string | number)[][]; whole: number[]; pieces: number[][] | null } // prettier-ignore
@@ -32,6 +32,7 @@ export function compareModules(part: number, of: number) {
   for (const { id, from, cases } of groups.filter((_, i) => i % of === part))
     test(`${id} matches the server, case ${from + 1} to ${from + cases.length}`, () => {
       for (const c of cases) {
+        trimCaches()
         const label = `${id} ${JSON.stringify(c.params)}`
         const source = { template_id: id, template_version: '1.0', params: c.params }
         if (c.error) {

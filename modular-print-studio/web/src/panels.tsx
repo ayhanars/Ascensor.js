@@ -3,7 +3,7 @@ import { api } from './api'
 import { GROUP_COLORS } from './Scene'
 import { BUILDERS, holds, isBuilding, isRoadTower, layoutFor, roomIn, shapeOf, useStudio } from './store'
 import type { Design, FitPreset, NumberSpec, ParamSpec, Piece, Template, TextSpec, Value } from './types'
-import { HALL_ONLY, isRoadhouse, looks } from './variants'
+import { HALL_ONLY, isGiant, isRoadhouse, looks } from './variants'
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1)
 export function Library({ onAdded }: { onAdded?: () => void }) {
@@ -44,7 +44,7 @@ export function Library({ onAdded }: { onAdded?: () => void }) {
                 <li key={t.model_id}>
                   <button className="tile" title={t.description} onClick={() => void add(t.model_id).then(onAdded)}>
                     <svg viewBox="0 0 40 40" aria-hidden style={{ color: GROUP_COLORS[g] }}>
-                      <path className={t.icon.filled ? 'side' : t.category !== 'track' || isRoadhouse(t) ? 'thin' : undefined} d={t.icon.path} />
+                      <path className={t.icon.filled ? 'side' : t.category !== 'track' || isRoadhouse(t) || isGiant(t) ? 'thin' : undefined} d={t.icon.path} />
                     </svg>
                     <span>{t.name}</span>
                     {t.tier === 'premium' && <small>Premium</small>}
@@ -196,7 +196,7 @@ function PieceSettings({ id }: { id: string }) {
   if (!piece || !template) return null
   const open = piece.params.building === 'canopy'
   // Road styles are hidden for now, except where a project already has one.
-  const own = Object.entries(template.parameters).filter(([name, s]) => !(name === 'theme' && (piece.params.theme ?? 'plain') === 'plain') && !('shared' in s && s.shared) && !(open && HALL_ONLY.includes(name)))
+  const own = Object.entries(template.parameters).filter(([name, s]) => !(name === 'theme' && (piece.params.theme ?? 'plain') === 'plain') && !('shared' in s && s.shared) && !(open && HALL_ONLY.includes(name)) && !(name === 'side_roads' && 'shape' in piece.params && piece.params.shape !== 'burger'))
   const building = isBuilding(template)
   const control = ([name, spec]: [string, ParamSpec]) => (
     <ParamControl key={`${id}.${name}`} spec={spec} value={piece.params[name]} onChange={(v) => setParam(id, name, v)} />
@@ -228,6 +228,12 @@ function PieceSettings({ id }: { id: string }) {
       {isRoadhouse(template) && !piece.printed && (
         <section className="expand" aria-label="New look">
           <p className="muted">{looks(template).toLocaleString('en')} looks to choose from, each in any size and with any name. Roads you have joined stay joined.</p>
+          <button className="primary" onClick={() => void useStudio.getState().surprise(id)}>Surprise me</button>
+        </section>
+      )}
+      {isGiant(template) && !piece.printed && (
+        <section className="expand" aria-label="New look">
+          <p className="muted">Try another shape and other colours. The track around it stays as it is.</p>
           <button className="primary" onClick={() => void useStudio.getState().surprise(id)}>Surprise me</button>
         </section>
       )}

@@ -1,7 +1,8 @@
 import { Edges, Grid, OrbitControls } from '@react-three/drei'
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
-import { Box3, ExtrudeGeometry, PerspectiveCamera, Plane, Shape, Vector2, Vector3, type BufferGeometry } from 'three'
+import { Box3, ExtrudeGeometry, NeutralToneMapping, PerspectiveCamera, Plane, PMREMGenerator, Shape, Vector2, Vector3, type BufferGeometry } from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import type { OrbitControls as Controls } from 'three-stdlib'
 import { BlueprintCar, carSpots, type Spot } from './Car'
 import { findLinks, toWorld } from './layout'
@@ -9,11 +10,11 @@ import { isBuilding, placed, shapeOf, useStudio } from './store'
 import type { Design, Piece, Pose, Template } from './types'
 
 export const GROUP_COLORS: Record<string, string> = {
-  Straights: '#ff8a3d',
-  Curves: '#3aa0ff',
-  'Hills & ramps': '#ffc02e',
-  Structures: '#2fbf8f',
-  Junctions: '#c07bff',
+  Straights: '#ff6a13',
+  Curves: '#1479ee',
+  'Hills & ramps': '#ffb700',
+  Structures: '#12b886',
+  Junctions: '#9b4dff',
   Garages: '#5f8bff',
   Towers: '#18b0a4',
   'Drive-through buildings': '#ef6f6c',
@@ -82,7 +83,7 @@ function TrackPiece({ piece, geometry, color, trouble, ghost }: { piece: Piece; 
       onPointerOver={() => (document.body.style.cursor = 'grab')}
       onPointerOut={() => (document.body.style.cursor = '')}
     >
-      <meshStandardMaterial key={`${ghost}${painted}`} vertexColors={painted} transparent={ghost || piece.printed} opacity={ghost ? 0.3 : piece.printed ? 0.45 : 1} depthWrite={!ghost} color={trouble ? '#e5383b' : piece.printed ? '#8d99a8' : painted ? '#ffffff' : color} roughness={0.62} emissive={selected ? color : '#000'} emissiveIntensity={selected ? (painted ? 0.12 : 0.28) : 0} />
+      <meshPhysicalMaterial key={`${ghost}${painted}`} vertexColors={painted} transparent={ghost || piece.printed} opacity={ghost ? 0.3 : piece.printed ? 0.45 : 1} depthWrite={!ghost} color={trouble ? '#e5383b' : piece.printed ? '#8d99a8' : painted ? '#ffffff' : color} roughness={0.38} clearcoat={0.5} clearcoatRoughness={0.25} emissive={selected ? color : '#000'} emissiveIntensity={selected ? (painted ? 0.12 : 0.28) : 0} />
       {(selected || ghost) && <Edges key={String(ghost)} threshold={35} color={ghost ? color : '#ffffff'} />}
     </mesh>
   )
@@ -171,6 +172,29 @@ function Joints() {
   )
 }
 
+/** Light from all around, as in a photo studio, so that plastic shines. */
+function Studio({ dark }: { dark: boolean }) {
+  const { gl, scene, invalidate } = useThree()
+  useEffect(() => {
+    const maker = new PMREMGenerator(gl)
+    const room = new RoomEnvironment()
+    const { texture } = maker.fromScene(room, 0.03)
+    room.dispose()
+    maker.dispose()
+    scene.environment = texture
+    invalidate()
+    return () => {
+      scene.environment = null
+      texture.dispose()
+    }
+  }, [gl, scene, invalidate])
+  useEffect(() => {
+    scene.environmentIntensity = dark ? 0.4 : 0.45
+    invalidate()
+  }, [scene, dark, invalidate])
+  return null
+}
+
 /** Red markers where two ends touch but don't match. */
 function BadJoints() {
   const summary = useStudio((s) => s.summary)
@@ -229,8 +253,9 @@ function FitView({ car }: { car: boolean }) {
   const { camera, controls, invalidate, size } = useThree()
   useEffect(() => {
     const { templates, design } = useStudio.getState()
-    // Look at garages and towers from the front, at tracks from above.
+    // Look at garages and towers from the front, at tracks from above, and lower if they have buildings.
     const upright = design.modules.length > 0 && design.modules.every((m) => isBuilding(templates.find((t) => t.model_id === m.template_id)))
+    const tall = design.modules.some((m) => templates.find((t) => t.model_id === m.template_id)?.group === 'Drive-through buildings')
     const box = new Box3()
     for (const m of design.modules) {
       const shape = shapeOf(m)
@@ -260,8 +285,8 @@ function FitView({ car }: { car: boolean }) {
     const centre = box.getCenter(new Vector3())
     const radius = Math.max(box.getSize(new Vector3()).length() / 2, 110)
     const narrow = Math.min(1, size.width / size.height)
-    const distance = (radius / Math.sin((cam.fov * RAD) / 2) / narrow) * 0.95
-    cam.position.copy(centre).add(new Vector3(0.35, upright ? 0.4 : 0.75, 0.75).normalize().multiplyScalar(distance))
+    const distance = (radius / Math.sin((cam.fov * RAD) / 2) / narrow) * 0.85
+    cam.position.copy(centre).add(new Vector3(0.35, upright ? 0.4 : tall ? 0.48 : 0.65, 0.75).normalize().multiplyScalar(distance))
     c.target.copy(centre)
     c.update()
     invalidate()
@@ -285,15 +310,16 @@ export function Scene({ dark, car, joints }: { dark: boolean; car: boolean; join
       shadows="percentage"
       frameloop="demand"
       dpr={[1, 2]}
+      gl={{ toneMapping: NeutralToneMapping }}
       camera={{ fov: 35, near: 5, far: 30000, position: [250, 500, 500] }}
       onPointerMissed={(e) => e.type === 'click' && select(null)}
       aria-label="3D view of your project"
     >
       <color attach="background" args={[floor]} />
-      <hemisphereLight args={['#ffffff', dark ? '#39424f' : '#b8c2cc', 1.5]} />
+      <Studio dark={dark} />
       <directionalLight
-        position={[500, 1100, 350]}
-        intensity={2}
+        position={[-450, 1100, 700]}
+        intensity={2.3}
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-1200}
@@ -301,8 +327,13 @@ export function Scene({ dark, car, joints }: { dark: boolean; car: boolean; join
         shadow-camera-top={1200}
         shadow-camera-bottom={-1200}
         shadow-camera-far={4000}
+        shadow-radius={4}
         shadow-normalBias={1.5}
       />
+      <mesh position={[0, -0.7, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow raycast={() => null}>
+        <planeGeometry args={[6000, 6000]} />
+        <shadowMaterial opacity={dark ? 0.45 : 0.2} />
+      </mesh>
       <Grid
         position={[0, -0.6, 0]}
         infiniteGrid

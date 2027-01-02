@@ -66,7 +66,7 @@ class Issue:
     modules: list[str] = field(default_factory=list)
 
 
-@lru_cache(maxsize=1024)
+@lru_cache(maxsize=256)
 def _build(template_id: str, version: str, params: tuple) -> tuple[Module, m3.Manifold]:
     template = templates.get(template_id, version)
     if template is None:
@@ -159,7 +159,7 @@ def shown(module: Module, whole: m3.Manifold, standard: str = mcs.CURRENT.versio
     return bodies
 
 
-@lru_cache(maxsize=1024)
+@lru_cache(maxsize=256)
 def split(template_id: str, version: str, params: tuple, bed: tuple, clearance: float, standard: str = mcs.CURRENT.version) -> list[Piece] | None:
     """Cut a module into parts that fit the bed, each with its own connectors.
 
@@ -515,7 +515,7 @@ def compile_design(design: Design) -> Result:
     std = mcs.STANDARDS[design.mcs_version]
     issues: list[Issue] = []
     parts: list[Part] = []
-    signatures: list[np.ndarray] = []
+    signatures: list[tuple[str, np.ndarray]] = []  # with the role, as a left part can measure the same as a right one
     placed: list[PlacedPiece] = []
     joints: list[tuple[float, float]] = []
     ports: list[WorldPort] = []
@@ -595,10 +595,10 @@ def compile_design(design: Design) -> Result:
                 join(x, y, heading, module.info.get("narrowest", module.params["width"]), top)
             edges += edges_of(inst, piece.edges)
             sig = _signature(piece.local)
-            index = next((k for k, s in enumerate(signatures) if np.allclose(s, sig, atol=0.01, rtol=0)), None)
+            index = next((k for k, s in enumerate(signatures) if s[0] == piece.role and np.allclose(s[1], sig, atol=0.01, rtol=0)), None)
             if index is None:
                 index = len(parts)
-                signatures.append(sig)
+                signatures.append((piece.role, sig))
                 lying = piece.flat.rotate((0, 0, piece.turn))
                 b = lying.bounding_box()
                 slug = t["name"].lower().replace(" ", "_").replace("-", "_") + (f"_{piece.role}" if piece.role else "")

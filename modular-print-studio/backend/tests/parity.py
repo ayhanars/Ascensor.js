@@ -21,6 +21,9 @@ def _settings(t):
     """Defaults, everything small, everything large, and each setting alone at its limits."""
     numbers = {k: v for k, v in t["parameters"].items() if v["type"] == "number"}
     yield {}
+    if t["generator"] == "giant" and t["model_id"] != "TR37":
+        yield {"lanes": 2, "sign": "A-1 'N!", "width": 80, "clear_height": 60}
+        return  # the same settings, with another shape to start with
     yield {k: v["min"] for k, v in numbers.items()}
     yield {k: v["max"] for k, v in numbers.items()}
     for k, v in numbers.items():
@@ -34,7 +37,11 @@ def _settings(t):
         for theme in ("city", "race", "dragon"):
             for pick in (lambda v: v["min"], lambda v: v["max"], lambda v: v["min"] + v["step"] * round(0.37 * (v["max"] - v["min"]) / v["step"])):
                 yield {"theme": theme, **({"gate": theme} if "gate" in t["parameters"] else {}), **{k: pick(v) for k, v in numbers.items()}}
-    if "sign" in t["parameters"]:
+    if t["generator"] == "giant":
+        for shape in t["parameters"]["shape"]["options"]:
+            for look in ({"lanes": 2}, {"lanes": 2, "width": 80, "clear_height": 60, "sign": "A-1 'N!"}, {"side_roads": "both", "sign": "çığ"}, {"sign": "FAR TOO LONG NAMES"}, {"clear_height": 70, "sign": ""}):
+                yield {"shape": shape, **look}
+    elif "sign" in t["parameters"]:
         yield {"sign": ""}
         yield {"sign": "B&B-9!", "building": "hall", "upstairs": 2, "roof": "hip", "side_roads": "both", "equipment": "pumps", "length": 170}
         yield {"sign": "çay"}
@@ -85,6 +92,8 @@ def _designs():
     yield chain([("TR24", {"theme": "dragon"}), ("TR06", {"theme": "dragon"}), ("TR12", {"theme": "dragon"}), ("TR23", {"theme": "race"}), ("TR24", {"gate": "city", "theme": "city"})], printer=mini)
     yield chain([("TR24", {"theme": "race"}), ("TR02", {"theme": "city"}), ("TR05", {"theme": "dragon"})], mcs_version="MCS-2")
     yield chain([("TR01", {"elevation": 5}), ("TR25", {"elevation": 5, "height": 40, "angle": 150}), ("TR26", {"elevation": 45, "angle": 180}), ("TR27", {"exits": 3, "elevation": 45})], printer=mini)
+    for a, b in (("TR37", "TR38"), ("TR39", "TR40"), ("TR41", "TR42")):
+        yield chain([(a, {}), ("TR05", {}), (b, {}), (a, {"colors": "blue"})], printer=mini)
     for printer in (mini, {"profile_id": "creality-ender-3"}):
         yield dict(modules=[{"id": str(i), "template_id": id, "pose": {"x": 400 * i, "rotation": 30 * i}} for i, id in enumerate(("TR29", "TR36", "TR30", "TR35"))], printer=printer, vehicle={"width": 34, "length": 80, "height": 42, "side_clearance": 4})
     yield dict(modules=[{"id": str(i), "template_id": id, "pose": {"x": 300 * i, "rotation": 20 * i}} for i, id in enumerate(("TR27", "TR28", "TR25"))], printer=mini, mcs_version="MCS-2")
