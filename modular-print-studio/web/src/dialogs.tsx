@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { api } from './api'
 import { FitTestButton, Issues } from './panels'
-import { BUILDERS, STARTERS, useStudio } from './store'
+import { BUILDERS, SETS, STARTERS, useStudio } from './store'
 import type { Design, ExportJob, ProjectInfo } from './types'
 
 export function Dialog({ title, onClose, children, wide }: { title: string; onClose?: () => void; children: ReactNode; wide?: boolean }) {
@@ -153,7 +153,25 @@ export function StartDialog({ onClose, canCancel }: { onClose: () => void; canCa
           {!valid && <span className="error">1 to {building.most}</span>}
         </label>
       )}
-      <h3>Choose a starting point</h3>
+      {!building && (
+        <>
+          <h3>Ready-made tracks</h3>
+          <div className="starters sets">
+            {SETS.map((s) => (
+              <button key={s.id} onClick={() => { onClose(); void start(s.id) }}>
+                <svg viewBox="0 0 72 44" aria-hidden>
+                  <path d={s.roads} />
+                  <path className="blocks" d={s.blocks} />
+                </svg>
+                <b>{s.name}</b>
+                <span>{s.text}</span>
+                <span>{s.pieces} pieces, about {s.grams} g of filament</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <h3>{building ? 'Choose a starting point' : 'Or build your own'}</h3>
       <div className="starters">
         {options.map(([id, name, text, go, most = Infinity]) => (
           <button key={id} disabled={!valid || (!!building && n > most)} onClick={() => { onClose(); void go() }}>

@@ -1,0 +1,86 @@
+{
+  "model_id": "TR36",
+  "name": "Overpass",
+  "category": "track",
+  "tier": "free",
+  "icon": {
+    "path": "M2 11H38V18H33V31H28V25A8 8 0 0 0 12 25V31H7V18H2ZM15 31H25V27H15Z",
+    "filled": true
+  },
+  "version": "1.0",
+  "group": "Structures",
+  "description": "One road over another, in one piece. Both join your track.",
+  "generator": "overpass",
+  "connection_standard": "MCS-3",
+  "parameters": {
+    "length": {
+      "type": "number",
+      "label": "Length of both roads",
+      "default": 140,
+      "min": 100,
+      "max": 200,
+      "step": 5,
+      "unit": "mm"
+    },
+    "height": {
+      "type": "number",
+      "label": "Height of the upper road",
+      "default": 60,
+      "min": 45,
+      "max": 120,
+      "step": 1,
+      "unit": "mm"
+    },
+    "elevation": {
+      "type": "number",
+      "label": "Height off the ground",
+      "default": 0,
+      "min": 0,
+      "max": 150,
+      "step": 5,
+      "unit": "mm",
+      "advanced": true
+    },
+    "width": {
+      "type": "number",
+      "label": "Track width",
+      "default": 60,
+      "min": 40,
+      "max": 120,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_height": {
+      "type": "number",
+      "label": "Side wall height",
+      "default": 8,
+      "min": 0,
+      "max": 30,
+      "step": 1,
+      "unit": "mm",
+      "shared": true
+    },
+    "wall_thickness": {
+      "type": "number",
+      "label": "Side wall thickness",
+      "default": 2.4,
+      "min": 1.2,
+      "max": 5,
+      "step": 0.2,
+      "unit": "mm",
+      "shared": true,
+      "advanced": true
+    }
+  },
+  "connections": {
+    "a": "standard_track",
+    "b": "standard_track",
+    "left": "standard_track",
+    "right": "standard_track"
+  },
+  "export_formats": [
+    "stl",
+    "3mf"
+  ]
+}

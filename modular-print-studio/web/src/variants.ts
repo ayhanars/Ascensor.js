@@ -56,8 +56,8 @@ export function surprise(t: Template, now: Params, { car, bed, joined }: Limits,
   for (let attempt = 0; attempt < 60; attempt++) {
     out = { ...now }
     for (const [name, spec] of Object.entries(t.parameters)) if (spec.type === 'choice') out[name] = pick(spec.options)
-    out.lanes = pick([1, 2])
-    if (joined) Object.assign(out, { lanes: now.lanes, side_roads: now.side_roads })
+    // The lanes are the person's own choice, and so are roads that are joined already.
+    if (joined) out.side_roads = now.side_roads
     // Doors slope at the top, so a wide road needs a higher one for the same car.
     const hall = out.building === 'hall'
     const least = Math.ceil(hall ? Math.max(width / 2 + 3, car.height + car.width / 2 - 2, car.height + 3) : car.height + 2)

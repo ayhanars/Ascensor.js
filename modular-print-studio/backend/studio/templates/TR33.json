@@ -9,7 +9,7 @@
   },
   "version": "1.0",
   "group": "Drive-through buildings",
-  "description": "Two lanes through one workshop.",
+  "description": "Cars drive right through the workshop.",
   "generator": "roadhouse",
   "connection_standard": "MCS-3",
   "parameters": {
@@ -31,7 +31,7 @@
     "lanes": {
       "type": "number",
       "label": "Lanes",
-      "default": 2,
+      "default": 1,
       "min": 1,
       "max": 2,
       "step": 1,

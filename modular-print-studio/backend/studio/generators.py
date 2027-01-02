@@ -69,7 +69,8 @@ class Module:
     half_at: Callable[[float], float] | None = None  # half the width of the road, if it changes
     void: Callable[[], m3.Manifold] | None = None  # openings through the whole piece
     # Cuts for a piece that isn't one path: a plane (normal x, y, offset), and the road joints on it (x, y, heading in degrees).
-    slices: list[tuple[tuple[float, float, float], list[tuple[float, float, float]]]] = field(default_factory=list)
+    # A fourth value says that the part ahead stands on the joint and is lowered onto it.
+    slices: list[tuple[tuple[float, float, float], list[tuple]]] = field(default_factory=list)
     hub: tuple[float, float] = (0.0, 0.0)  # parts that are equal when turned around here print as copies
 
 
@@ -387,13 +388,13 @@ def tunnel(p: dict) -> Module:
 ARCH_ROOF = 5.0
 
 
-def bridge(p: dict) -> Module:
+def bridge(p: dict, most: int = 99) -> Module:
     """A raised straight with openings wide enough for the same track below."""
     q = {**p, "elevation": p["height"]}
     length, z = p["length"], deck(q)
     opening = p["width"] + 2 * p["wall_thickness"] + 6
     pier = MIN_PIECE
-    count = int((length - 2 * 15 + pier) // (opening + pier))
+    count = min(most, int((length - 2 * 15 + pier) // (opening + pier)))
     if count < 1:
         raise ParameterError("length", f"This bridge must be at least {math.ceil(opening + 30)} mm long to have an opening.")
     slope_rise = opening / 2 - TUNNEL_FLAT
@@ -493,6 +494,74 @@ def crossroad(p: dict) -> Module:
     return _branched(p, [(path, (0, 0, 0)), (path, (length / 2, -length / 2, 90))], ports, {})
 
 
+def _cube(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> m3.Manifold:
+    return m3.Manifold.cube((x1 - x0, y1 - y0, z1 - z0)).translate((x0, y0, z0))
+
+
+def overpass(p: dict) -> Module:
+    """Two roads that cross, one over the other, as one part."""
+    length, base = p["length"], p["elevation"]
+    over = bridge({**p, "height": p["height"] + base}, most=1)
+    opening = p["width"] + 2 * p["wall_thickness"] + 6
+    leg = deck({"elevation": p["height"]}) - ARCH_ROOF - (opening / 2 - TUNNEL_FLAT)
+    if leg < BASE + p["wall_height"]:
+        need = math.ceil(ARCH_ROOF + opening / 2 - TUNNEL_FLAT + p["wall_height"])
+        raise ParameterError("height", f"Raise the upper road to at least {need} mm so cars fit underneath.")
+    half, outer = p["width"] / 2, p["width"] / 2 + p["wall_thickness"]
+    path = Path([(length, 0)], level(deck(p)))
+
+    def body(*_) -> m3.Manifold:
+        # Fills the gap between the walls of the lower road and the legs of the bridge.
+        fill = [_cube(length / 2 - outer + 0.5, length / 2 + outer - 0.5, *y, 0, deck(p) + p["wall_height"]) for y in ((half + 1, opening / 2 + 1), (-opening / 2 - 1, -half - 1))]
+        return m3.Manifold.batch_boolean([over.body(0, length).rotate((0, 0, 90)).translate((length / 2, -length / 2, 0)), track_body(path, p)(0, length), *fill], m3.OpType.Add)
+
+    at = length / 2
+    ports = [Port("a", "both", 0, 0, 180, base), Port("b", "both", length, 0, 0, base),
+             Port("left", "both", at, at, 90, base + p["height"]), Port("right", "both", at, -at, 270, base + p["height"])]  # fmt: skip
+    return Module(p, ports, length, body, split="nowhere", info={"tunnel_height": p["height"] - ARCH_ROOF, "tunnel_side": leg - BASE + p["wall_thickness"] + 3})
+
+
+DROP = 6.0  # a landing starts this much lower than the take-off ends
+
+
+def jump_over(p: dict) -> Module:
+    """A take-off and a landing with another road between them, on one line of joints."""
+    z0, slope, h = deck(p), math.tan(math.radians(p["incline"])), p["height"]
+    half, outer = p["width"] / 2, p["width"] / 2 + p["wall_thickness"]
+    gap = 2.0 * math.ceil(outer)
+    across = gap + 2 * STEM
+
+    def rise(h: float) -> tuple[float, float, Callable[[float], float]]:
+        """Length, easing and height of a slope up to h. Whole millimetres, so that the parts share a face."""
+        ease = min(80.0, 2 * h / slope)
+        run = ease + (h - ease * slope / 2) / slope
+        length = float(math.ceil(FLAT_END + run))
+
+        def z(s: float) -> float:
+            s = max(0.0, s - (length - run))
+            return z0 + (slope * s * s / (2 * ease) if s < ease else slope * (s - ease / 2))
+
+        return length, ease, z
+
+    up, ease, z_up = rise(h)
+    down, ease_down, z_down = rise(h - DROP)
+    start, end = up + gap, up + gap + down
+    middle = up + gap / 2
+    take_off = Path([(up, 0)], z_up, flat=False)
+    landing = Path([(down, 0)], lambda s: z_down(down - s), flat=False)
+
+    def body(*_) -> m3.Manifold:
+        top = z0 + p["wall_height"]
+        # Between the ramps, the walls of the lower road are wide enough to touch them.
+        road = (_cube(middle - outer, middle + outer, -across / 2, across / 2, 0, top) + _cube(up, start, -outer, outer, 0, top)) - _cube(middle - half, middle + half, -across, across, z0, z0 + p["wall_height"] + OVERCUT)
+        return m3.Manifold.batch_boolean([track_body(take_off, p)(0, up), road, track_body(landing, p)(0, down).translate((start, 0, 0))], m3.OpType.Add)
+
+    e = p["elevation"]
+    ports = [Port("a", "in", 0, 0, 180, e), Port("b", "out", end, 0, 0, e), Port("left", "both", middle, across / 2, 90, e), Port("right", "both", middle, -across / 2, 270, e)]
+    slices = [((1, 0, up), [(up, 0, 180, True)]), ((1, 0, start), [(start, 0, 0, True)])]
+    return Module(p, ports, end, body, split="nowhere", info={"dip_radius": min(ease, ease_down) / slope}, slices=slices, hub=(middle, 0))
+
+
 STEM = 10.0  # straight road at every end of a roundabout
 
 
@@ -586,4 +655,6 @@ GENERATORS: dict[str, Callable[[dict], Module]] = {
     "wall_curve": wall_curve,
     "roundabout": roundabout,
     "turnaround": turnaround,
+    "overpass": overpass,
+    "jump_over": jump_over,
 }

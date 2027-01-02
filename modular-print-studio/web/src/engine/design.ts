@@ -233,6 +233,8 @@ export function split(s: Source, bed: number[], clearance: number, standard?: De
 
 const signature = (m: Solid) => [...box(m), m.volume() / 1000, m.surfaceArea() / 1000]
 
+const UNDER = 0.4 // room above a hook that has a part standing on it
+
 /** Cuts a junction along planes. Each road that crosses one gets a joint. Runs inside `scoped`. */
 function slice(module: Module, whole: Solid, bed: number[], clearance: number, standard?: Design['mcs_version']): Cut[] | null {
   const { slices = [], hub = [0, 0] } = module
@@ -241,21 +243,27 @@ function slice(module: Module, whole: Solid, bed: number[], clearance: number, s
     const planes = slices.slice(0, n).map(([plane]) => plane)
     const joints = slices.slice(0, n).flatMap(([, spots]) => spots)
     const sides = planes.reduce<number[][]>((all) => all.flatMap((s) => [[...s, 1], [...s, -1]]), [[]]) // prettier-ignore
-    // Every face that gets a hook and a slot, and the part it is on.
+    // Every face that gets a hook and a slot, the part it is on, and what it is: an end of the
+    // whole piece, a cut, or a cut with a part "above" that is lowered onto the one "below".
     const faces = [
-      ...module.ports.map((e) => ({ x: e.x, y: e.y, heading: e.rotation, end: true })),
-      ...joints.flatMap(([x, y, h]) => [0, 180].map((k) => ({ x, y, heading: h + k, end: false }))),
+      ...module.ports.map((e) => ({ x: e.x, y: e.y, heading: e.rotation, kind: 'end' })),
+      ...joints.flatMap(([x, y, h, on]) => [0, 180].map((k) => ({ x, y, heading: h + k, kind: !on ? 'cut' : k ? 'above' : 'below' }))),
     ].map((f) => {
       const inside = [f.x - Math.cos(f.heading * RAD), f.y - Math.sin(f.heading * RAD)]
       return { ...f, side: planes.map(([nx, ny, d]) => (inside[0] * nx + inside[1] * ny > d ? 1 : -1)).join() }
     })
     const out: Omit<Cut, 'note' | 'role'>[] = []
+    let count = 0
     for (const side of sides) {
       const mine = faces.filter((f) => f.side === side.join())
-      let solid = planes.reduce((m, [nx, ny, d], i) => m.trimByPlane([side[i] * nx, side[i] * ny, 0], side[i] * d), whole)
+      let solid = planes.reduce((m, [nx, ny, d], i) => m.trimByPlane([side[i] * nx, side[i] * ny, 0], side[i] * d + 1e-3), whole) // a micron off: see design.py
+      if (solid.isEmpty()) continue
+      count++
       if (builtIn(standard)) {
-        const hooks = mine.map(({ x, y, heading, end }) => (end ? hook(x, y, heading, 0, top) : whole.intersect(hook(x, y, heading, 0, top + 12))))
-        solid = union([solid, ...hooks]).subtract(union(mine.map(({ x, y, heading }) => slot(x, y, heading, clearance, top + 12))))
+        const reach: Record<string, number> = { end: top, cut: top + 12, below: top, above: bed[2] }
+        const room: Record<string, number> = { above: top + UNDER, below: bed[2] }
+        const hooks = mine.map(({ x, y, heading, kind }) => (kind === 'end' ? hook(x, y, heading, 0, top) : whole.intersect(hook(x, y, heading, 0, reach[kind]))))
+        solid = union([solid, ...hooks]).subtract(union(mine.map(({ x, y, heading, kind }) => slot(x, y, heading, clearance, room[kind] ?? top + 12))))
       } else solid = solid.subtract(union(mine.map(({ x, y, heading }) => pockets(x, y, heading, module.params.width, clearance, standard))))
       const turn = bedRotation(solid, bed)
       if (turn === null) break
@@ -267,7 +275,7 @@ function slice(module: Module, whole: Solid, bed: number[], clearance: number, s
       const twin = out.find((c) => signature(c.local).every((v, k) => Math.abs(v - sig[k]) <= 0.05))
       out.push(twin ? { ...twin, solid } : { solid, turn, flat: solid, local })
     }
-    if (out.length < sides.length) continue
+    if (out.length < count) continue
     return out.map((c, i) => ({
       solid: keep(c.solid),
       turn: c.turn,
@@ -275,7 +283,7 @@ function slice(module: Module, whole: Solid, bed: number[], clearance: number, s
       local: keep(c.local),
       note: ` (part ${i + 1} of ${out.length})`,
       role: '',
-      joints: i ? [] : joints.map((j): [number, number, number, number] => [...j, top]),
+      joints: i ? [] : joints.map((j): [number, number, number, number] => [j[0], j[1], j[2], top]),
     }))
   }
   return null

@@ -20,6 +20,7 @@ test.each(houses.map((t) => [t.name, t] as const))('random looks of the %s alway
     let now = Object.fromEntries(Object.entries(t.parameters).map(([k, s]) => [k, s.default]))
     expect(looks(t)).toBe(647040)
     for (let i = 0; i < 12; i++) {
+      now = { ...now, lanes: 1 + (i % 2) }
       now = surprise(t, now, { car: { width: 32, height: 25 }, bed: [...bed], joined: false }, random)
       seen.add(`${now.building} ${now.lanes} ${now.side_roads}`)
       const design = { ...emptyDesign(), printer: { ...emptyDesign().printer, profile_id }, modules: [piece(t.model_id, now)] }
@@ -33,7 +34,7 @@ test.each(houses.map((t) => [t.name, t] as const))('random looks of the %s alway
 test('a new look keeps joined roads', () => {
   const t = houses[0]
   const now = Object.fromEntries(Object.entries(t.parameters).map(([k, s]) => [k, s.default]))
-  for (let i = 0; i < 20; i++) expect(surprise(t, now, { car: { width: 32, height: 25 }, bed: [210, 210, 250], joined: true }, random)).toMatchObject({ lanes: 2, side_roads: 'none' })
+  for (let i = 0; i < 20; i++) expect(surprise(t, now, { car: { width: 32, height: 25 }, bed: [210, 210, 250], joined: true }, random)).toMatchObject({ lanes: 1, side_roads: 'none' })
 })
 
 test('every part on screen has a colour in every palette', () => {

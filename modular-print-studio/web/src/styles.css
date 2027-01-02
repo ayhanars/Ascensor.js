@@ -142,6 +142,9 @@ dialog > button { justify-self: start; }
 .builders button[aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .starters b { font: 600 20px/1.2 'Barlow Condensed', sans-serif; }
 .starters span { color: var(--muted); font-size: 14px; }
+.sets { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.sets svg { width: 100%; height: 84px; margin-bottom: 6px; fill: none; stroke: var(--accent); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+.sets .blocks { fill: var(--muted); stroke: none; }
 .projects { display: grid; }
 .projects li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
 .projects li > div { flex: 1 1 180px; display: grid; overflow-wrap: anywhere; }
